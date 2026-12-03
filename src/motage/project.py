@@ -90,6 +90,10 @@ def validate(p: Project) -> list[str]:
     for s in p.shots:
         if s.mode == "ingredients" and not s.refs:
             errors.append(f"{s.id}: ingredients mode needs refs")
+        for r in s.refs:
+            c = p.character(r)
+            if c is not None and not c.refs:
+                errors.append(f"{s.id}: missing ref images for character '{r}' (run `motage refs`)")
         for f in ref_paths(p, s.refs):
             if not f.exists():
                 errors.append(f"{s.id}: missing ref file {f.relative_to(p.dir)}")

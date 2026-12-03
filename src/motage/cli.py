@@ -47,7 +47,7 @@ def _driver(p: Project | None, headless: bool = False):
     sel = Selectors.load(proj.ROOT / "flow_selectors.yaml")
     debug = (p.dir / "debug") if p else (proj.ROOT / "debug")
     return FlowDriver(sel, PROFILE, debug, headless=headless or bool(os.environ.get("MOTAGE_HEADLESS")),
-                      base_url=os.environ.get("MOTAGE_FLOW_URL"))
+                      base_url=os.environ.get("MOTAGE_FLOW_URL"), real_keychain=True)
 
 
 def _flow_guard(fn, p: Project | None, as_json: bool):
@@ -84,12 +84,20 @@ def inspect(url: Optional[str] = None, wait: int = 8, click: Optional[str] = typ
 
 @app.command()
 def login():
-    """Open the dedicated Chrome profile on Flow so you can sign in manually. Close the window when done."""
-    with _driver(None) as drv:
-        drv.page.goto(drv.base_url)
-        typer.echo("Sign in to Google in the opened window, then close it.")
-        while drv.ctx.pages:
-            time.sleep(1)
+    """Open a normal Chrome window on the dedicated profile so you can sign in to Google yourself.
+
+    Uses plain Chrome (not automation) because Google rejects sign-in from automated browsers.
+    Quit that Chrome window (Cmd+Q) when Flow shows your projects.
+    """
+    import subprocess
+
+    from .flow.selectors import Selectors
+
+    PROFILE.mkdir(parents=True, exist_ok=True)
+    url = os.environ.get("MOTAGE_FLOW_URL") or Selectors.load(proj.ROOT / "flow_selectors.yaml").base_url
+    subprocess.run(["open", "-na", "Google Chrome", "--args", f"--user-data-dir={PROFILE}",
+                    "--no-first-run", "--no-default-browser-check", url], check=True)
+    typer.echo(f"Chrome opened with profile {PROFILE}. Sign in, confirm Flow loads, then quit that window.")
 
 
 @app.command()

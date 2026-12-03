@@ -41,8 +41,10 @@ JS_FETCH = """async (url) => {
 
 class FlowDriver:
     def __init__(self, sel: Selectors, profile_dir: Path, debug_root: Path,
-                 headless: bool = False, pace: bool = True, base_url: str | None = None):
+                 headless: bool = False, pace: bool = True, base_url: str | None = None,
+                 real_keychain: bool = False):
         self.sel = sel
+        self.real_keychain = real_keychain
         self.profile_dir = Path(profile_dir)
         self.debug_root = Path(debug_root)
         self.headless = headless
@@ -61,6 +63,9 @@ class FlowDriver:
         self.ctx = self._pw.chromium.launch_persistent_context(
             str(self.profile_dir), channel="chrome", headless=self.headless,
             accept_downloads=True, no_viewport=True,
+            # The profile is signed in through a normal Chrome window (`motage login`), whose
+            # cookies are encrypted with the real macOS keychain; Playwright's mock keychain can't read them.
+            ignore_default_args=["--use-mock-keychain"] if self.real_keychain else None,
         )
         self.page = self.ctx.pages[0] if self.ctx.pages else self.ctx.new_page()
         self.page.set_default_timeout(int(self.sel.pacing.get("locator_timeout_ms", 15000)))
