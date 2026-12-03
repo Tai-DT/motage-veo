@@ -27,6 +27,10 @@ def test_cue_png_has_ink(tmp_path):
     vi = subtitles.render_cue(subtitles.Cue(0, 1, "Cuộc họp bắt đầu lúc mấy giờ?"), (1080, 1920),
                               "social", tmp_path / "v.png")
     assert Image.open(vi).getbbox() is not None
+    bg = subtitles.render_cue(subtitles.Cue(0, 1, "Cà phê phin ☕", kind="badge"), (1080, 1920),
+                              "social", tmp_path / "b.png")
+    bimg = Image.open(bg)
+    assert bimg.getbbox()[1] < 400  # top badge stays away from bottom captions
 
 
 def test_fonts_cover_japanese_and_vietnamese():

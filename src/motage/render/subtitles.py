@@ -15,6 +15,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 CJK = re.compile(r"[\u3040-\u30ff\u3400-\u9fff\uff00-\uffef々]")
 RUBY_TOKEN = re.compile(r"([\u3400-\u9fff々]+)\[([^\]]+)\]")
+EMOJI = re.compile(r"[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f]")
 
 FONT_JA = os.environ.get("MOTAGE_FONT_JA", "/System/Library/Fonts/ヒラギノ角ゴシック W6.ttc")
 FONT_LATIN = os.environ.get("MOTAGE_FONT_LATIN", "/System/Library/Fonts/Supplemental/Arial Bold.ttf")
@@ -160,12 +161,35 @@ def _title(img: Image.Image, cue: Cue) -> None:
         _draw_line(d, ln, W / 2, top + size * 0.4 + i * lh, size)
 
 
+def _badge(img: Image.Image, cue: Cue) -> None:
+    W, H = img.size
+    d = ImageDraw.Draw(img)
+    size = int(min(W, H) * 0.048)
+    lines = wrap(cue.text, get_font(cue.text, size), W * 0.78)
+    if not lines:
+        return
+    f = get_font(cue.text, size)
+    max_w = max(sum(f.getlength(b) for b, _ in ln) for ln in lines)
+    lh = size * 1.25
+    pad_x, pad_y = size * 0.7, size * 0.35
+    box_w = min(W * 0.88, max_w + pad_x * 2)
+    box_h = lh * len(lines) + pad_y * 2
+    top = H * 0.08
+    d.rounded_rectangle([(W - box_w) / 2, top, (W + box_w) / 2, top + box_h],
+                        radius=int(size * 0.55), fill=(12, 16, 28, 175))
+    for i, ln in enumerate(lines):
+        _draw_line(d, ln, W / 2, top + pad_y + i * lh, size, fill=YELLOW, stroke=False)
+
+
 def render_cue(cue: Cue, size: tuple[int, int], style: str, out: Path) -> Path:
+    cue = Cue(**{**cue.__dict__, "text": EMOJI.sub("", cue.text).strip()})
     img = Image.new("RGBA", size, (0, 0, 0, 0))
     if cue.kind == "word_card":
         _word_card(img, cue)
     elif cue.kind == "title":
         _title(img, cue)
+    elif cue.kind == "badge":
+        _badge(img, cue)
     else:
         _caption(img, cue, style)
     out.parent.mkdir(parents=True, exist_ok=True)

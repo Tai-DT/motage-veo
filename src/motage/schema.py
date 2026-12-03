@@ -55,8 +55,8 @@ class Language(BaseModel):
 
 
 class Models(BaseModel):
-    draft: str = "veo-3.1-fast"
-    final: str = "veo-3.1-quality"
+    draft: str = "veo-3.1-lite"
+    final: str = "omni-1.2-flash"
 
 
 class Project(BaseModel):

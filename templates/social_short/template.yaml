@@ -17,7 +17,7 @@ example_shots:
       Vertical 9:16 cinematic close-up, a steaming cup of Vietnamese phin coffee dripping slowly on a
       wooden table at sunrise, warm golden light, shallow depth of field, slow push-in, no text.
     voiceover: {vi: "Bạn có biết vì sao cà phê phin Việt Nam đặc biệt đến vậy?"}
-    overlay: {kind: caption, text: "Cà phê phin ☕"}
+    overlay: {kind: caption, text: "Cà phê phin"}
   - id: s02
     mode: text
     duration: 8

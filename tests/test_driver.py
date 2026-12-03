@@ -56,7 +56,8 @@ def test_run_submits_and_downloads(tmp_project, driver_factory):
     assert summary["submitted"] == ["s01"] and summary["generated"] == ["s01"]
     assert s.state == "generated" and len(s.takes) == 2
     assert all((p.dir / t.file).stat().st_size > 1000 for t in s.takes)
-    assert p.credits_used == 40
+    from motage import credits
+    assert p.credits_used == credits.cost_of(p.models.draft, "text", 2)
     assert "project=p1" in p.flow_project_url
 
 

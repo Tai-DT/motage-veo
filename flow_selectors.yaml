@@ -1,12 +1,13 @@
-# Google Flow UI map. Calibrated against the live UI; update when Flow changes (UI_DRIFT).
+# Google Flow UI map calibrated on flow.google.com (Vietnamese UI, with EN fallbacks).
 # Spec fields: role+name (regex, case-insensitive) | text | label | placeholder | css | testid
 base_url: "https://flow.google.com/"
 
 pacing:
   min_delay_s: 1.5
-  max_delay_s: 4.0
+  max_delay_s: 3.5
   locator_timeout_ms: 15000
-  tile_appear_s: 90
+  tile_appear_s: 30
+  tile_ready_s: 420
   poll_s: 5
 
 hard_stop:
@@ -15,28 +16,72 @@ hard_stop:
     - "accounts\\.google\\.com/ServiceLogin"
     - "google\\.com/sorry"
   frame_url_patterns:
-    - "recaptcha"
+    - "recaptcha/(api2|enterprise)/bframe"
+    - "recaptcha/(api2|enterprise)/anchor(?![^#]*size=invisible)"
     - "hcaptcha"
     - "challenges\\.cloudflare"
   selectors:
     - {text: "verify (that )?you('re| are) (a )?human"}
     - {text: "unusual traffic"}
-    - {text: "(out of|not enough) (ai )?credits"}
+    - {text: "(out of|not enough|hết) (ai )?(credits|tín dụng)"}
     - {text: "(daily|usage) limit"}
 
-# UNCALIBRATED: filled in after the first `motage inspect` on the signed-in profile.
 selectors:
-  new_project_button: [{role: button, name: "new project|dự án mới"}]
-  prompt_input: [{role: textbox}, {css: "textarea"}]
-  submit_button: [{role: button, name: "^(create|generate|tạo)$"}]
-  file_input: [{css: "input[type=file]"}]
-  result_tile: [{css: "[data-clip-id]"}]
+  new_project_button: [{role: button, name: "^(dự án mới|new project)$"}]
+  dismiss_modal: [{role: button, name: "^(bắt đầu|get started)$"}]
+  agent_panel_marker: [{role: button, name: "mở nhật ký phiên|open session"}]
+  close_agent_panel: [{role: button, name: "^(đóng|close)$"}]
+  agent_toggle: [{role: button, name: "^(tác nhân flow|flow agent)$"}]
 
-tile_id: {attr: "data-clip-id"}
-tile_state: {ready: "video[src]", failed_text: "failed|không thành công"}
+  prompt_input: [{role: textbox, name: "bạn muốn tạo những gì|what do you want to create|describe your video"}, {css: "div.ProseMirror[contenteditable=true]"}]
+  submit_button: [{role: button, name: "^(bắt đầu tạo|create|generate)$"}]
+
+  settings_button: [{role: button, name: "điều kiện kích hoạt cài đặt|settings"}]
+  model_menu: [{role: button, name: "chọn nhóm mô hình|model"}]
+
+  add_ref_button: [{role: button, name: "thêm thành phần vào ô nhập câu lệnh|add ingredient"}]
+  frames_start_button: [{role: button, name: "^(bắt đầu|start)$"}]
+  upload_button: [{role: button, name: "tải nội dung nghe nhìn lên|upload"}]
+  upload_agree_button: [{role: button, name: "^(tôi đồng ý|i agree)$"}]
+  upload_confirm: [{role: button, name: "^(thêm vào câu lệnh|add to prompt)$"}]
+
+  result_tile: [{css: "flow-grid-tile-container"}]
+  pending_tile: [{css: "flow-pending-tile"}]
+  tile_menu_button: [{role: button, name: "tuỳ chọn khác|more options"}]
+  download_button: [{role: menuitem, name: "^(tải xuống|download)$"}]
+  download_option: [{role: menuitem, name: "^(720p|1K)"}]
+
+tile_id:
+  child: "video[src*='/asb/'], img[src*='/asb/']"
+  attr: "src"
+  regex: "/asb/([^=?&]+)"
+tile_state:
+  ready: "video[src*='/asb/'], img[src*='/asb/']"
+  failed_text: "failed|không thành công|vi phạm|unable to generate"
 
 options:
-  mode: {}
-  aspect: {}
-  outputs: {}
-  model: {}
+  media_type:
+    image: "Hình ảnh"
+    video: "Video"
+  mode:
+    text: "Thành phần"
+    ingredients: "Thành phần"
+    frames: "Khung hình"
+  aspect:
+    "16:9": "16:9"
+    "9:16": "9:16"
+    "1:1": "1:1"
+    "4:3": "4:3"
+    "3:4": "3:4"
+  outputs:
+    "1": "x1"
+    "2": "x2"
+    "3": "x3"
+    "4": "x4"
+  model:
+    omni-1.2-flash: "Omni 1.2 Flash"
+    veo-3.1-lite: "Veo 3.1 - Lite"
+    veo-3.1-fast: "Veo 3.1 - Fast"
+    veo-3.1-quality: "Veo 3.1 - Quality"
+    nano-banana-2.1: "Nano Banana 2.1"
+    image: "Nano Banana 2.1"

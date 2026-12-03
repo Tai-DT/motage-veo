@@ -20,7 +20,15 @@ def _costs(path: Path | None = None) -> dict:
     f = path or ROOT / "costs.yaml"
     if f.exists():
         return yaml.safe_load(f.read_text()) or {}
-    return {"video": {"veo-3.1-fast": 20, "veo-3.1-quality": 100}, "image": {"default": 0}}
+    return {
+        "video": {
+            "veo-3.1-lite": 5,
+            "veo-3.1-fast": 10,
+            "omni-1.2-flash": 24,
+            "veo-3.1-quality": 100,
+        },
+        "image": {"default": 0},
+    }
 
 
 def cost_of(model: str, mode: str, takes: int, costs: dict | None = None) -> int:

@@ -1,7 +1,11 @@
-# Google Flow AI credits per generated output.
-# Flow pricing changes; verify in the Flow model picker and update here.
+# Google Flow AI credits per generated output (observed live on flow.google.com 2026-12-04).
 video:
-  veo-3.1-fast: 20
+  veo-3.1-lite: 5
+  veo-3.1-fast: 10
   veo-3.1-quality: 100
+  omni-1.2-flash: 24
+  omni-1.2-flash-360p: 8
+  default: 24
 image:
+  nano-banana-2.1: 0
   default: 0

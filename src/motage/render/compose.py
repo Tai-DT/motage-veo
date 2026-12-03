@@ -122,8 +122,10 @@ def shot_segment(p: Project, s: Shot, idx: int, size: tuple[int, int], synth: Sy
         cues.append(subtitles.Cue(start=0.0, end=seg_d, kind="word_card", word=ov.word,
                                   reading=ov.reading, meaning=ov.meaning))
     elif ov and ov.text:
-        cues.append(subtitles.Cue(start=0.0, end=seg_d, kind="title" if ov.kind == "cta" else "caption",
-                                  text=ov.text))
+        if ov.kind == "cta":
+            cues.append(subtitles.Cue(start=max(0.0, seg_d - 3.0), end=seg_d, kind="title", text=ov.text))
+        else:
+            cues.append(subtitles.Cue(start=0.0, end=seg_d, kind="badge", text=ov.text))
     return Segment(path, ffutil.duration(path), cues)
 
 

@@ -58,4 +58,4 @@ def test_budget_boundary(tmp_project):
 
 def test_estimate_skips_done(tmp_project):
     p = tmp_project(shots=[Shot(id="a", prompt="x"), Shot(id="b", prompt="y", state="selected")])
-    assert credits.estimate(p) == credits.cost_of("veo-3.1-fast", "text", 2)
+    assert credits.estimate(p) == credits.cost_of(p.models.draft, "text", 2)
