@@ -1,0 +1,17 @@
+base_url: "http://127.0.0.1:0/index.html"
+pacing: {min_delay_s: 0, max_delay_s: 0, locator_timeout_ms: 3000, tile_appear_s: 10, poll_s: 0.3}
+hard_stop:
+  url_patterns: ["accounts\\.google\\.com/.*signin"]
+  selectors:
+    - {css: "iframe[title*='reCAPTCHA']"}
+    - {text: "verify you are human"}
+selectors:
+  new_project_button: [{role: button, name: "^new project$"}]
+  prompt_input: [{placeholder: "describe your video"}]
+  submit_button: [{role: button, name: "^create$"}]
+  file_input: [{css: "input[type=file]"}]
+  result_tile: [{css: "#results .tile"}]
+tile_id: {attr: "data-clip-id"}
+tile_state: {ready: "video[src]", failed_text: "failed"}
+options:
+  mode: {}

@@ -1,0 +1,39 @@
+name: jp_vocab
+description: "Japanese vocabulary short: word card with furigana + JA/VI voice, one word per shot."
+defaults:
+  aspect: "9:16"
+  export_ratios: []
+  language: {voice: [ja, vi], subtitles: [ja], furigana: true}
+  caption_style: vocab
+  credit_budget: 300
+  takes_per_shot: 2
+  music: calm
+shots_range: [3, 8]
+example_shots:
+  - id: s01
+    mode: text
+    duration: 8
+    prompt: >-
+      Vertical 9:16, a modern Japanese office meeting room, colleagues sitting around a table discussing
+      documents, soft daylight from large windows, slow dolly-in, realistic, no text.
+    voiceover: {ja: "会議", vi: "Cuộc họp"}
+    subtitle: {ja: "会議[かいぎ]は十時[じゅうじ]からです。"}
+    overlay: {kind: word_card, word: "会議", reading: "かいぎ", meaning: "cuộc họp"}
+  - id: s02
+    mode: text
+    duration: 8
+    prompt: >-
+      Vertical 9:16, close-up of hands signing a contract with a fountain pen on a desk in a Tokyo office,
+      warm light, shallow depth of field, realistic, no text.
+    voiceover: {ja: "契約", vi: "Hợp đồng"}
+    subtitle: {ja: "契約[けいやく]を結[むす]びました。"}
+    overlay: {kind: word_card, word: "契約", reading: "けいやく", meaning: "hợp đồng"}
+  - id: s03
+    mode: text
+    duration: 8
+    prompt: >-
+      Vertical 9:16, a young office worker in a suit bowing politely to a client at a reception desk,
+      bright clean lobby, medium shot, realistic, no text.
+    voiceover: {ja: "取引先", vi: "Đối tác kinh doanh"}
+    subtitle: {ja: "取引先[とりひきさき]に連絡[れんらく]します。"}
+    overlay: {kind: word_card, word: "取引先", reading: "とりひきさき", meaning: "đối tác kinh doanh"}

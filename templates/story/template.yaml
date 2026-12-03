@@ -1,0 +1,31 @@
+name: story
+description: "Multi-shot short film with consistent characters (ingredients mode + last-frame chaining)."
+defaults:
+  aspect: "16:9"
+  export_ratios: ["9:16"]
+  language: {voice: [vi], subtitles: [vi], furigana: false}
+  caption_style: story
+  credit_budget: 600
+  takes_per_shot: 2
+  music: cinematic
+shots_range: [6, 20]
+example_characters:
+  - id: linh
+    description: "Vietnamese girl, about 10 years old, shoulder-length black hair with a red hair clip, yellow raincoat, curious eyes"
+    refs: []
+example_shots:
+  - id: s01
+    mode: text
+    duration: 8
+    prompt: >-
+      16:9 cinematic wide shot, a small Vietnamese village lane during a summer rain at dusk, puddles
+      reflecting warm lantern light, slow crane down, no text.
+    voiceover: {vi: "Chiều hôm ấy, cơn mưa đầu hạ kéo về ngôi làng nhỏ."}
+  - id: s02
+    mode: ingredients
+    refs: [linh]
+    duration: 8
+    prompt: >-
+      16:9 medium shot, the girl in the yellow raincoat runs along the wet village lane, splashing
+      through puddles, laughing, tracking shot, warm dusk light, no text.
+    voiceover: {vi: "Linh chạy ào ra ngõ, tiếng cười hoà vào tiếng mưa."}

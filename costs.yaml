@@ -1,0 +1,7 @@
+# Google Flow AI credits per generated output.
+# Flow pricing changes; verify in the Flow model picker and update here.
+video:
+  veo-3.1-fast: 20
+  veo-3.1-quality: 100
+image:
+  default: 0

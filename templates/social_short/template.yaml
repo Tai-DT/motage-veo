@@ -1,0 +1,35 @@
+name: social_short
+description: "Short vertical video for TikTok / Reels / Shorts, 15–60 s, hook-first."
+defaults:
+  aspect: "9:16"
+  export_ratios: ["1:1"]
+  language: {voice: [vi], subtitles: [vi], furigana: false}
+  caption_style: social
+  credit_budget: 200
+  takes_per_shot: 2
+  music: upbeat
+shots_range: [3, 6]
+example_shots:
+  - id: s01
+    mode: text
+    duration: 8
+    prompt: >-
+      Vertical 9:16 cinematic close-up, a steaming cup of Vietnamese phin coffee dripping slowly on a
+      wooden table at sunrise, warm golden light, shallow depth of field, slow push-in, no text.
+    voiceover: {vi: "Bạn có biết vì sao cà phê phin Việt Nam đặc biệt đến vậy?"}
+    overlay: {kind: caption, text: "Cà phê phin ☕"}
+  - id: s02
+    mode: text
+    duration: 8
+    prompt: >-
+      Vertical 9:16 macro shot of dark coffee drops falling into sweetened condensed milk, creamy swirl,
+      soft backlight, slow motion, no text.
+    voiceover: {vi: "Từng giọt chảy chậm giữ trọn hương vị đậm đà."}
+  - id: s03
+    mode: text
+    duration: 8
+    prompt: >-
+      Vertical 9:16 a young woman in a Hanoi street cafe smiling as she stirs iced coffee, bokeh street
+      lights, handheld feel, natural colors, no text.
+    voiceover: {vi: "Lưu lại và thử ngay sáng mai nhé!"}
+    overlay: {kind: cta, text: "Theo dõi để xem thêm"}

@@ -1,0 +1,42 @@
+# Google Flow UI map. Calibrated against the live UI; update when Flow changes (UI_DRIFT).
+# Spec fields: role+name (regex, case-insensitive) | text | label | placeholder | css | testid
+base_url: "https://flow.google.com/"
+
+pacing:
+  min_delay_s: 1.5
+  max_delay_s: 4.0
+  locator_timeout_ms: 15000
+  tile_appear_s: 90
+  poll_s: 5
+
+hard_stop:
+  url_patterns:
+    - "accounts\\.google\\.com/(v3/)?signin"
+    - "accounts\\.google\\.com/ServiceLogin"
+    - "google\\.com/sorry"
+  frame_url_patterns:
+    - "recaptcha"
+    - "hcaptcha"
+    - "challenges\\.cloudflare"
+  selectors:
+    - {text: "verify (that )?you('re| are) (a )?human"}
+    - {text: "unusual traffic"}
+    - {text: "(out of|not enough) (ai )?credits"}
+    - {text: "(daily|usage) limit"}
+
+# UNCALIBRATED: filled in after the first `motage inspect` on the signed-in profile.
+selectors:
+  new_project_button: [{role: button, name: "new project|dự án mới"}]
+  prompt_input: [{role: textbox}, {css: "textarea"}]
+  submit_button: [{role: button, name: "^(create|generate|tạo)$"}]
+  file_input: [{css: "input[type=file]"}]
+  result_tile: [{css: "[data-clip-id]"}]
+
+tile_id: {attr: "data-clip-id"}
+tile_state: {ready: "video[src]", failed_text: "failed|không thành công"}
+
+options:
+  mode: {}
+  aspect: {}
+  outputs: {}
+  model: {}

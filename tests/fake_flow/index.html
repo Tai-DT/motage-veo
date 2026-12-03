@@ -1,0 +1,45 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Fake Flow</title></head>
+<body>
+<script>
+  const q = new URLSearchParams(location.search);
+  if (location.pathname.endsWith('/index.html') && !q.has('project') && !q.has('captcha')) {}
+</script>
+<main>
+  <button id="new" onclick="location.search='?project=p1'+(q.has('drift')?'&drift=1':'')">New project</button>
+  <div id="editor" hidden>
+    <select aria-label="Mode" id="mode">
+      <option>Text to Video</option><option>Frames to Video</option><option>Ingredients to Video</option>
+    </select>
+    <input type="file" id="file">
+    <textarea placeholder="Describe your video" id="prompt"></textarea>
+    <button id="go"></button>
+  </div>
+  <section id="results"></section>
+  <div id="captcha" hidden><iframe title="reCAPTCHA" src="about:blank"></iframe><p>Verify you are human</p></div>
+</main>
+<script>
+  const go = document.getElementById('go');
+  go.textContent = q.has('drift') ? 'Generate now' : 'Create';
+  if (q.has('project') || q.has('captcha')) document.getElementById('editor').hidden = false;
+  if (q.has('captcha')) document.getElementById('captcha').hidden = false;
+  let n = 0;
+  go.onclick = () => {
+    const takes = Number(q.get('takes') || 2);
+    for (let i = 0; i < takes; i++) {
+      const id = 'clip-' + (++n) + '-' + Date.now();
+      const tile = document.createElement('div');
+      tile.className = 'tile'; tile.dataset.clipId = id;
+      tile.textContent = 'Generating…';
+      document.getElementById('results').prepend(tile);
+      setTimeout(() => {
+        tile.textContent = '';
+        const v = document.createElement('video');
+        v.src = '/clip.mp4'; tile.appendChild(v);
+      }, 800);
+    }
+  };
+</script>
+</body>
+</html>

@@ -1,0 +1,33 @@
+name: product_ad
+description: "15–30 s product ad with product reference images, benefit shots and CTA end card."
+defaults:
+  aspect: "9:16"
+  export_ratios: ["1:1", "16:9"]
+  language: {voice: [vi], subtitles: [vi], furigana: false}
+  caption_style: ad
+  credit_budget: 250
+  takes_per_shot: 2
+  music: upbeat
+shots_range: [3, 5]
+example_characters:
+  - id: product
+    description: "the product exactly as in the reference photo"
+    refs: []
+example_shots:
+  - id: s01
+    mode: ingredients
+    refs: [product]
+    duration: 8
+    prompt: >-
+      Vertical 9:16 hero shot, the product rotating slowly on a glossy pedestal, soft studio lighting
+      with colored rim light, clean gradient background, premium commercial look, no text.
+    voiceover: {vi: "Giới thiệu sản phẩm mới của chúng tôi."}
+  - id: s02
+    mode: ingredients
+    refs: [product]
+    duration: 8
+    prompt: >-
+      Vertical 9:16 lifestyle shot, a person using the product at home in morning light, natural smile,
+      medium close-up, shallow depth of field, no text.
+    voiceover: {vi: "Nhỏ gọn, tiện lợi, dùng mỗi ngày."}
+    overlay: {kind: cta, text: "Đặt hàng ngay hôm nay"}
