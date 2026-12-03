@@ -6,12 +6,13 @@ first checks for hard-stop conditions, then dumps evidence and raises UiDrift.
 from __future__ import annotations
 
 import base64
+import os
 import random
 import re
 import time
 from pathlib import Path
 
-from .errors import FlowTimeout, HardStop, UiDrift
+from .errors import FlowTimeout, HardStop, ProfileLocked, UiDrift
 from .selectors import Selectors, build
 
 ROLES = ["option", "menuitemradio", "menuitem", "radio", "tab", "button", "combobox"]
@@ -39,6 +40,25 @@ JS_FETCH = """async (url) => {
 }"""
 
 
+def _check_profile_unlocked(profile_dir: Path) -> None:
+    lock = profile_dir / "SingletonLock"
+    if not lock.is_symlink():
+        return
+    try:
+        pid = int(os.readlink(lock).rsplit("-", 1)[-1])
+    except ValueError:
+        return
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return
+    except PermissionError:
+        pass
+    raise ProfileLocked(
+        f"Chrome (PID {pid}) is still using {profile_dir}. Quit that Chrome (Cmd+Q) and retry."
+    )
+
+
 class FlowDriver:
     def __init__(self, sel: Selectors, profile_dir: Path, debug_root: Path,
                  headless: bool = False, pace: bool = True, base_url: str | None = None,
@@ -59,6 +79,7 @@ class FlowDriver:
         from playwright.sync_api import sync_playwright
 
         self.profile_dir.mkdir(parents=True, exist_ok=True)
+        _check_profile_unlocked(self.profile_dir)
         self._pw = sync_playwright().start()
         self.ctx = self._pw.chromium.launch_persistent_context(
             str(self.profile_dir), channel="chrome", headless=self.headless,

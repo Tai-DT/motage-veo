@@ -33,3 +33,10 @@ class HardStop(FlowError):
 
 class FlowTimeout(FlowError):
     code = "FLOW_TIMEOUT"
+
+
+class ProfileLocked(FlowError):
+    """Another Chrome instance holds SingletonLock on the profile directory."""
+
+    exit_code = 2
+    code = "PROFILE_LOCKED"

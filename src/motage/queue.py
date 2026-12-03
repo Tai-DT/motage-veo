@@ -116,6 +116,7 @@ def make_refs(p: Project, drv: FlowDriver, model: str = "image") -> list[str]:
     """Generate a character/product sheet in Flow for every character without refs."""
     made = []
     p.flow_project_url = drv.open_project(p.flow_project_url, p.title)
+    proj.save(p)
     for c in p.characters:
         if c.refs:
             continue

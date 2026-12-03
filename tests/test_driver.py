@@ -1,5 +1,6 @@
 import functools
 import http.server
+import os
 import shutil
 import threading
 from pathlib import Path
@@ -9,7 +10,7 @@ import pytest
 from motage import project as proj
 from motage import queue
 from motage.flow.driver import FlowDriver
-from motage.flow.errors import HardStop, UiDrift
+from motage.flow.errors import HardStop, ProfileLocked, UiDrift
 from motage.flow.selectors import Selectors
 from motage.schema import Shot
 
@@ -115,3 +116,19 @@ def test_chained_shot_waits_for_selection(tmp_project, tmp_path):
     drv = StubDriver(make_clip(tmp_path / "c.mp4", 1))
     summary = queue.run(p, drv)
     assert summary["waiting_chain"] == ["s02"] and drv.submits == 1
+
+
+def test_profile_lock_detection(tmp_path):
+    prof = tmp_path / "prof"
+    prof.mkdir()
+    (prof / "SingletonLock").symlink_to(f"host-{os.getpid()}")
+    sel = Selectors.load(FAKE / "selectors.yaml")
+    drv = FlowDriver(sel, prof, tmp_path / "dbg", headless=True, pace=False)
+    with pytest.raises(ProfileLocked) as ei:
+        drv.start()
+    assert ei.value.exit_code == 2
+
+    (prof / "SingletonLock").unlink()
+    (prof / "SingletonLock").symlink_to("host-999999")
+    from motage.flow.driver import _check_profile_unlocked
+    _check_profile_unlocked(prof)  # stale lock should not raise
