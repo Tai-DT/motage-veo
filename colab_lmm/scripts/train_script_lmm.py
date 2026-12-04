@@ -26,7 +26,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--train-jsonl", type=Path, default=Path("/content/motage_repo/colab_lmm/data/script_train.jsonl"))
     parser.add_argument("--out-dir", type=Path, default=Path(os.environ.get("MOTAGE_CKPT_DIR", "/content/motage_ckpt")) / "qwen3_4b_script_lora")
     parser.add_argument("--epochs", type=int, default=2)
-    parser.add_argument("--max-steps", type=int, default=-1)
+    parser.add_argument("--max-steps", type=int, default=100)
     args = parser.parse_args(argv)
 
     ok, violations = audit_manifest([args.model_id])
@@ -34,6 +34,7 @@ def main(argv: list[str] | None = None) -> int:
         raise RuntimeError(f"License violation: {violations}")
 
     rows = [json.loads(line) for line in args.train_jsonl.read_text(encoding="utf-8").splitlines() if line.strip()]
+    rows = rows[:1600]  # N5/N4 first (~1600 pairs)
     tok = AutoTokenizer.from_pretrained(args.model_id)
     if tok.pad_token is None:
         tok.pad_token = tok.eos_token
@@ -46,8 +47,8 @@ def main(argv: list[str] | None = None) -> int:
         full_text = tok.apply_chat_template(
             msgs, tokenize=False, add_generation_prompt=False, enable_thinking=False
         )
-        p_ids = tok(prompt_only, truncation=True, max_length=768)["input_ids"]
-        f_enc = tok(full_text, truncation=True, max_length=1024)
+        p_ids = tok(prompt_only, truncation=True, max_length=384)["input_ids"]
+        f_enc = tok(full_text, truncation=True, max_length=512)
         labels = [-100] * len(p_ids) + f_enc["input_ids"][len(p_ids) :]
         labels = labels[: len(f_enc["input_ids"])]
         f_enc["labels"] = labels
@@ -78,13 +79,13 @@ def main(argv: list[str] | None = None) -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     t_args = TrainingArguments(
         output_dir=str(args.out_dir / "runs"),
-        per_device_train_batch_size=8,
-        gradient_accumulation_steps=2,
+        per_device_train_batch_size=4,
+        gradient_accumulation_steps=4,
         learning_rate=2e-4,
         num_train_epochs=args.epochs,
         max_steps=args.max_steps,
         bf16=True,
-        logging_steps=25,
+        logging_steps=10,
         save_strategy="no",
         report_to="none",
     )
