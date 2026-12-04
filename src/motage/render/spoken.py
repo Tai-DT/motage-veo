@@ -125,7 +125,7 @@ def normalize_vi_for_speech(text: str) -> str:
     out = _PAREN_RE.sub(_paren_sub, out)
     out = _JLPT_RE.sub(lambda m: f"Nờ {_DIGIT_WORDS_VI.get(m.group(1), m.group(1))}", out)
     out = re.sub(r"\bJLPT\b", "Giây eo pi ti", out)
-    out = out.replace("・", " ").replace("／", ", ").replace("/", ", ")
+    out = out.replace("・", " ").replace("／", ", ").replace("/", ", ").replace("~", " ").replace("～", " ")
     out = out.replace(";", ", ").replace("  ", " ")
     out = re.sub(r"\b(\d{1,2})\b", lambda m: _SMALL_NUM_WORDS_VI.get(
         m.group(1),
@@ -154,25 +154,29 @@ def estimate_segment_sec(text: str, lang: str, rate: float = 1.0) -> float:
 
 
 def _trim_last_vi_clause(text: str) -> str:
-    """Trim or shorten the trailing explanatory clause without corrupting core meaning."""
+    """Shorten Vietnamese explanation cleanly at sentence or comma boundaries (never mid-phrase)."""
     parts = [p.strip() for p in re.split(r"(?<=[.!?])\s+", text) if p.strip()]
     if len(parts) > 1:
-        # Preserve the last example sentence and shorten the longest gloss clause cleanly
         longest_idx = max(range(len(parts)), key=lambda i: len(parts[i]))
         clauses = [c.strip() for c in parts[longest_idx].split(",") if c.strip()]
         if len(clauses) > 1:
-            parts[longest_idx] = ", ".join(clauses[:max(1, len(clauses) - 1)]).rstrip(",") + "."
-            return " ".join(parts)
-        words = parts[longest_idx].split()
-        if len(words) > 6:
-            parts[longest_idx] = " ".join(words[: max(4, int(len(words) * 0.7))]).rstrip(",.") + "."
-            return " ".join(parts)
+            candidate = ", ".join(clauses[:-1]).rstrip(",:") + "."
+            if "(" not in candidate or candidate.count("(") == candidate.count(")"):
+                parts[longest_idx] = candidate
+                return " ".join(parts)
+        return " ".join(parts[:-1])
     clauses = [c.strip() for c in text.split(",") if c.strip()]
     if len(clauses) > 1:
-        return ", ".join(clauses[:-1]).rstrip(",.") + "."
+        candidate = ", ".join(clauses[:-1]).rstrip(",:") + "."
+        if "(" not in candidate or candidate.count("(") == candidate.count(")"):
+            return candidate
+    if len(parts) == 1 and ":" in text:
+        head = text.split(":", 1)[0].strip().rstrip(",:")
+        if head and not head.lower().endswith(("ví dụ", "chẳng hạn", "trong câu")):
+            return f"{head}."
     words = text.split()
-    if len(words) > 5:
-        return " ".join(words[: max(4, int(len(words) * 0.72))]).rstrip(",.") + "."
+    if len(words) > 10:
+        return " ".join(words[: max(6, int(len(words) * 0.72))]).rstrip(",:") + "."
     return text
 
 

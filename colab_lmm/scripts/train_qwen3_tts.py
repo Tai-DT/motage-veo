@@ -17,7 +17,11 @@ def _patch_sft_script(ft_dir: Path, low_vram_t4: bool) -> Path:
     if importlib.util.find_spec("flash_attn") is None:
         txt = txt.replace('attn_implementation="flash_attention_2"', 'attn_implementation="sdpa"')
 
-    # Unconditionally remove log_with="tensorboard" because upstream omits logging_dir
+    # Unconditionally skip copying root 3.8GB model.safetensors (preserve speech_tokenizer/*.safetensors!)
+    txt = txt.replace(
+        "shutil.copytree(MODEL_PATH, output_dir, dirs_exist_ok=True)",
+        'shutil.copytree(MODEL_PATH, output_dir, dirs_exist_ok=True, ignore=lambda d, _f: ["model.safetensors"] if os.path.abspath(d) == os.path.abspath(MODEL_PATH) else [])',
+    )
     if low_vram_t4:
         txt = re.sub(
             r"Accelerator\([^)]*\)",
@@ -39,6 +43,27 @@ def _patch_sft_script(ft_dir: Path, low_vram_t4: bool) -> Path:
             "    optimizer = AdamW(trainable, lr=args.lr, weight_decay=0.01)"
         )
         txt = txt.replace(old_opt, new_opt)
+        # On 12.7 GB CPU-RAM T4 VMs, saving 3.6 GB safetensors every epoch causes severe thrashing.
+        txt = txt.replace(
+            "        if accelerator.is_main_process:",
+            "        if accelerator.is_main_process and epoch == num_epochs - 1:",
+        )
+        txt = txt.replace(
+            '            state_dict = {k: v.detach().to("cpu") for k, v in unwrapped_model.state_dict().items()}',
+            (
+                "            import gc\n"
+                "            optimizer.zero_grad(set_to_none=True)\n"
+                "            del optimizer\n"
+                "            gc.collect()\n"
+                "            if torch.cuda.is_available():\n"
+                "                torch.cuda.empty_cache()\n"
+                '            state_dict = {k: v.detach().to("cpu") for k, v in unwrapped_model.state_dict().items() if not k.startswith("speaker_encoder")}\n'
+                "            del qwen3tts, model, unwrapped_model\n"
+                "            gc.collect()\n"
+                "            if torch.cuda.is_available():\n"
+                "                torch.cuda.empty_cache()"
+            ),
+        )
     else:
         txt = re.sub(
             r"Accelerator\([^)]*\)",
@@ -107,7 +132,8 @@ def main(argv: list[str] | None = None) -> int:
     sft_entry = _patch_sft_script(ft_dir, low_vram_t4=low_vram_t4)
     subprocess.run(
         [
-            "python",
+            "python3",
+            "-u",
             str(sft_entry),
             "--init_model_path",
             local_base_dir,

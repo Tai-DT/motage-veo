@@ -7,10 +7,41 @@ from pathlib import Path
 from typing import Callable
 
 from motage.render.spoken import SpokenSegment
-from .guard_ja import MorphAnalyzer, katakana_to_hiragana, strip_ruby_tags
+from .guard_ja import MorphAnalyzer, extract_ruby_readings, katakana_to_hiragana, strip_ruby_tags
 from .stitcher import _ffprobe_duration
 
 _STRIP_PUNCT_RE = re.compile(r"[\s.,!?;:\"'`()（）\[\]「」『』・、。！？〜ー\-]+")
+
+_JA_DAYS_1_TO_10 = {
+    "1": "ついたち",
+    "2": "ふつか",
+    "3": "みっか",
+    "4": "よっか",
+    "5": "いつか",
+    "6": "むいか",
+    "7": "なのか",
+    "8": "ようか",
+    "9": "ここのか",
+    "10": "とおか",
+}
+_JA_DIGIT_READINGS = {
+    "0": "ぜろ",
+    "1": "いち",
+    "2": "に",
+    "3": "さん",
+    "4": "よん",
+    "5": "ご",
+    "6": "ろく",
+    "7": "なな",
+    "8": "はち",
+    "9": "きゅう",
+}
+
+
+def _normalize_ja_numerals(text: str) -> str:
+    norm = unicodedata.normalize("NFKC", text)
+    norm = re.sub(r"(?<!\d)(10|[1-9])日", lambda m: _JA_DAYS_1_TO_10[m.group(1)], norm)
+    return re.sub(r"(?<!\d)([0-9])(?!\d)", lambda m: _JA_DIGIT_READINGS[m.group(1)], norm)
 
 SynthOnceFn = Callable[[str, str, float], Path]
 TranscribeFn = Callable[[Path, str], str]
@@ -55,12 +86,16 @@ def cer(hyp: str, ref: str, *, lang: str = "vi", keep_vi_tones: bool = True) -> 
 def _to_kana_for_compare(
     text: str,
     analyzer: MorphAnalyzer | None,
+    overrides: dict[str, str] | None = None,
 ) -> str:
-    clean = strip_ruby_tags(text)
+    clean = _normalize_ja_numerals(strip_ruby_tags(text))
     if analyzer is None:
         return katakana_to_hiragana(clean)
+    ov = overrides or {}
+    if clean in ov:
+        return katakana_to_hiragana(ov[clean])
     tokens = analyzer.tokenize(clean)
-    return "".join(katakana_to_hiragana(t.reading_kana or t.surface) for t in tokens)
+    return "".join(katakana_to_hiragana(ov.get(t.surface) or t.reading_kana or t.surface) for t in tokens)
 
 
 def synthesize_with_asr_gate(
@@ -69,6 +104,7 @@ def synthesize_with_asr_gate(
     seg: SpokenSegment,
     *,
     analyzer: MorphAnalyzer | None = None,
+    kanji_overrides: dict[str, str] | None = None,
     max_retries: int = 2,
     max_ker_ja: float = 0.05,
     max_cer_vi: float = 0.08,
@@ -80,6 +116,13 @@ def synthesize_with_asr_gate(
         (seg.reading_kana or cur_text) if seg.lang == "ja" else cur_text
     )
     threshold = max_ker_ja if seg.lang == "ja" else max_cer_vi
+    overrides: dict[str, str] = {}
+    if seg.lang == "ja":
+        for surf, rk in extract_ruby_readings(seg.text):
+            if rk:
+                overrides[surf] = rk
+        if kanji_overrides:
+            overrides.update(kanji_overrides)
 
     best_path: Path | None = None
     best_err = float("inf")
@@ -94,7 +137,7 @@ def synthesize_with_asr_gate(
             hyp = ""
         else:
             hyp = transcribe(wav, seg.lang)
-            hyp_cmp = _to_kana_for_compare(hyp, analyzer) if seg.lang == "ja" else hyp
+            hyp_cmp = _to_kana_for_compare(hyp, analyzer, overrides=overrides) if seg.lang == "ja" else hyp
             err = cer(hyp_cmp, ref_target, lang=seg.lang, keep_vi_tones=True)
 
         attempts_log.append(

@@ -34,7 +34,7 @@ class FugashiAnalyzer:
             feat = getattr(word, "feature", None)
             kana = ""
             if feat is not None:
-                kana = getattr(feat, "pron", None) or getattr(feat, "kana", None) or ""
+                kana = getattr(feat, "kana", None) or getattr(feat, "pron", None) or ""
                 if (not kana or kana == "*") and isinstance(feat, (tuple, list)) and len(feat) > 7:
                     kana = feat[7]
             if not kana or kana == "*":

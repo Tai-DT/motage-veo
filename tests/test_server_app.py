@@ -95,3 +95,48 @@ def test_service_synthesizes_ja_and_vi_sharing_rewritten_script_with_guard_and_a
     assert vi_inputs == ["Nghĩa là bậc thầy."]
     assert vi_meta["asr_passed"] is True
     assert rewrite_calls == 1  # shared cached Layer-1 rewrite for same ShotContext!
+
+
+def test_synthesize_batch_manifest_matches_colab_tts_cache_keys(tmp_project, tmp_path: Path):
+    import json
+    from colab_lmm.scripts.synth_project_via_colab import build_project_tts_manifest
+    from colab_lmm.server.app import synthesize_batch_manifest
+    from motage.project import save as save_project
+    from motage.schema import Overlay, Shot, Take
+    from .conftest import make_clip
+
+    p = tmp_project(language={"voice": ["ja", "vi"], "subtitles": ["ja", "vi"], "furigana": True})
+    clip = make_clip(p.dir / "shots/s01/take_1.mp4", seconds=2, audio=False)
+    p.shots = [
+        Shot(
+            id="s01",
+            prompt="x",
+            duration=8.0,
+            voiceover={"ja": "学生。私は学生です。", "vi": "Học sinh. Tôi là sinh viên."},
+            overlay=Overlay(kind="word_card", word="学生", reading="がくせい", meaning="học sinh"),
+            state="selected",
+            selected=0,
+            takes=[Take(file=str(clip.relative_to(p.dir)))],
+        )
+    ]
+    save_project(p)
+
+    items = build_project_tts_manifest(p.id, projects_root=p.dir.parent)
+    assert len(items) == 2
+    assert {i["lang"] for i in items} == {"ja", "vi"}
+
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+
+    svc = ShotSynthesizerService(
+        work_dir=tmp_path / "work",
+        analyzer=_FakeMorph(),
+        synth_ja=lambda _t, _r, out: _tone(out, 0.5),
+        synth_vi=lambda _t, _r, out: _tone(out, 0.5),
+        transcriber=lambda _w, lang: "がくせいわたしはがくせいです" if lang == "ja" else "Nghĩa là học sinh. Ví dụ: tôi là sinh viên.",
+    )
+    out_dir = tmp_path / "tts_cache"
+    report_path = synthesize_batch_manifest(svc, manifest, out_dir)
+    assert report_path.exists()
+    for item in items:
+        assert (out_dir / item["filename"]).exists()

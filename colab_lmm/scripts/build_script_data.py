@@ -13,6 +13,7 @@ from motage.render.spoken import (
     SpokenSegment,
     compact_script_to_budget,
     compute_vo_budget,
+    estimate_segment_sec,
     normalize_vi_for_speech,
     strip_ruby_markup,
 )
@@ -165,7 +166,8 @@ def build_dataset(
         sentence_pool = [
             (str(r["ja"]).strip(), str(r["vi"]).strip())
             for r in sentence_rows
-            if not any(ch in str(r["ja"]) for ch in "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮【】（）()")
+            if not any(ch in str(r["ja"]) for ch in "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮【】（）()0123456789０１２３４５６７８９")
+            and estimate_segment_sec(str(r["ja"]).strip(), "ja") <= 3.5
         ]
 
         train_records: list[dict] = []
@@ -174,7 +176,7 @@ def build_dataset(
 
         for row in vocab_rows:
             word = str(row["expression"]).strip()
-            if not word or word in seen_words:
+            if not word or word in seen_words or "~" in word or "～" in word:
                 continue
             try:
                 meanings = [str(m).strip() for m in json.loads(row["gloss_vi"]) if str(m).strip()]

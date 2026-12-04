@@ -83,14 +83,14 @@ def _synth_colab(
     rate: str = "+0%",
     context: ShotContext | None = None,
 ) -> tuple[Path, float]:
-    base_url = os.environ.get("MOTAGE_COLAB_TTS_URL", "").strip().rstrip("/")
-    if not base_url:
-        raise TTSError("MOTAGE_COLAB_TTS_URL is not configured for colab TTS backend")
-
     key = _colab_cache_key(lang, rate, text, context)
     out = out_dir / f"colab_{lang}_{key}.wav"
     if out.exists():
         return out, duration(out)
+
+    base_url = os.environ.get("MOTAGE_COLAB_TTS_URL", "").strip().rstrip("/")
+    if not base_url:
+        raise TTSError("MOTAGE_COLAB_TTS_URL is not configured for colab TTS backend")
 
     body = json.dumps(
         {

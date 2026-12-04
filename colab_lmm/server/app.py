@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import gc
 import hashlib
 import json
 import os
+import shutil
 from pathlib import Path
 from typing import Any, Callable
 
@@ -137,6 +139,7 @@ class ShotSynthesizerService:
                 self.transcriber,
                 work_seg,
                 analyzer=self.analyzer if lang == "ja" else None,
+                kanji_overrides=({ctx.word: ctx.reading} if (lang == "ja" and ctx.word and ctx.reading) else None),
                 max_retries=self.max_asr_retries,
             )
             asr_passed_all = asr_passed_all and bool(report["passed"])
@@ -184,6 +187,7 @@ class ColabModelRuntime:
         self.asr_vi = None
 
     def load(self) -> ShotSynthesizerService:
+        import importlib.util
         import soundfile as sf  # type: ignore[import-not-found]
         import torch  # type: ignore[import-not-found]
         from peft import PeftModel  # type: ignore[import-not-found]
@@ -195,18 +199,31 @@ class ColabModelRuntime:
             pipeline,
         )
         from vieneu import Vieneu  # type: ignore[import-not-found]
+        from colab_lmm.scripts.build_script_data import SYSTEM_PROMPT
 
         meta = json.loads((self.checkpoint_root / "teacher_meta.json").read_text(encoding="utf-8"))
         self.teacher_ref_wav = Path(meta["teacher_ref_wav"])
+        vram_gb = (torch.cuda.get_device_properties(0).total_memory / 1e9) if torch.cuda.is_available() else 0.0
+        low_vram = vram_gb < 20.0
+        compute_dtype = torch.float16 if (low_vram or not torch.cuda.is_bf16_supported()) else torch.bfloat16
+
+        def _flush_mem() -> None:
+            gc.collect()
+            if torch.cuda.is_available():
+                torch.cuda.empty_cache()
 
         # 1. Layer 1 Qwen3-4B (4-bit) + optional QLoRA adapter
-        bnb_cfg = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=torch.bfloat16)
+        bnb_cfg = BitsAndBytesConfig(load_in_4bit=True, bnb_4bit_compute_dtype=compute_dtype)
         base_llm = AutoModelForCausalLM.from_pretrained(
-            "Qwen/Qwen3-4B", quantization_config=bnb_cfg, device_map="auto"
+            "Qwen/Qwen3-4B",
+            quantization_config=bnb_cfg,
+            device_map="auto",
+            low_cpu_mem_usage=True,
         )
         adapter_dir = self.checkpoint_root / "qwen3_4b_script_lora"
         self.llm = PeftModel.from_pretrained(base_llm, str(adapter_dir)) if adapter_dir.exists() else base_llm
         self.tok = AutoTokenizer.from_pretrained("Qwen/Qwen3-4B")
+        _flush_mem()
 
         # 2. Layer 2a Vietnamese specialist VieNeu-TTS v3 Turbo + merged LoRA speaker
         merged_dir = self.checkpoint_root / "vieneu_teacher_merged"
@@ -217,22 +234,20 @@ class ColabModelRuntime:
             self.vieneu = Vieneu(mode="v3turbo")
             vi_voice_id = meta.get("preset", "Ngọc Huyền")
         self.vieneu_voice = self.vieneu.get_preset_voice(vi_voice_id)
+        _flush_mem()
 
         # 3. Layer 2b Japanese specialist Qwen3-TTS-1.7B SFT checkpoint
-        import importlib.util
-
-        vram_gb = (torch.cuda.get_device_properties(0).total_memory / 1e9) if torch.cuda.is_available() else 0.0
-        tts_dtype = torch.bfloat16 if (vram_gb >= 20.0 and torch.cuda.is_bf16_supported()) else torch.float16
         attn_impl = "flash_attention_2" if importlib.util.find_spec("flash_attn") else "sdpa"
         ja_ckpt = self.checkpoint_root / "qwen3_tts_ja_sft"
         ja_model_path = _resolve_model_dir(ja_ckpt, "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
         self.qwen_tts = Qwen3TTSModel.from_pretrained(
             ja_model_path,
             device_map="cuda:0",
-            dtype=tts_dtype,
+            dtype=compute_dtype,
             attn_implementation=attn_impl,
         )
         self.ja_speaker = meta.get("ja_speaker_name", "noryokudo_teacher")
+        _flush_mem()
 
         # 4. Layer 3 ASR Gates
         self.asr_ja = pipeline(
@@ -241,18 +256,22 @@ class ColabModelRuntime:
             torch_dtype=torch.float16,
             device="cuda:0",
         )
+        _flush_mem()
         self.asr_vi = pipeline(
             "automatic-speech-recognition",
             model="openai/whisper-large-v3-turbo",
             torch_dtype=torch.float16,
             device="cuda:0",
         )
+        _flush_mem()
+
+        _dangling_vi_suffixes = (" là.", " ví.", " ví dụ.", " của.", " và.", " với.", " ở.", " trong.", " cho.")
 
         def _rewrite(ctx: ShotContext) -> SpokenScript:
             budget = compute_vo_budget(ctx.target_duration_sec, 2)
             payload = {**ctx.model_dump(mode="json"), "vo_budget_sec": budget}
             msgs = [
-                {"role": "system", "content": "Return ONLY valid SpokenScript JSON."},
+                {"role": "system", "content": SYSTEM_PROMPT},
                 {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
             ]
             prompt = self.tok.apply_chat_template(msgs, tokenize=False, add_generation_prompt=True, enable_thinking=False)
@@ -263,7 +282,16 @@ class ColabModelRuntime:
             try:
                 start = out_txt.find("{")
                 end = out_txt.rfind("}")
-                return SpokenScript.model_validate_json(out_txt[start : end + 1])
+                script = SpokenScript.model_validate_json(out_txt[start : end + 1])
+                if ctx.voiceover.get("ja") and not script.ja_segments:
+                    raise ValueError("Missing ja_segments")
+                if ctx.voiceover.get("vi") and not script.vi_segments:
+                    raise ValueError("Missing vi_segments")
+                for seg in script.vi_segments:
+                    t = seg.text.strip()
+                    if not t or t.lower().endswith(_dangling_vi_suffixes) or t.count("(") != t.count(")"):
+                        raise ValueError(f"Truncated VI clause: {t!r}")
+                return script
             except Exception:
                 return fallback_rule_script(ctx)
 
@@ -346,15 +374,47 @@ def create_fastapi_app(service: ShotSynthesizerService):
     return app
 
 
-def main(argv: list[str] | None = None) -> int:
-    import uvicorn  # type: ignore[import-not-found]
+def synthesize_batch_manifest(
+    service: ShotSynthesizerService,
+    manifest_path: Path,
+    out_dir: Path,
+) -> Path:
+    """Synthesize a JSON list of cache-keyed TTS requests cleanly without HTTP transport."""
+    items = json.loads(manifest_path.read_text(encoding="utf-8"))
+    out_dir.mkdir(parents=True, exist_ok=True)
+    results: list[dict[str, Any]] = []
+    for item in items:
+        ctx = ShotContext.model_validate(item["context"]) if item.get("context") is not None else None
+        wav_path, meta = service.synth_track(
+            text=item["text"],
+            lang=item["lang"],
+            context=ctx,
+            rate=item.get("rate", "+0%"),
+        )
+        filename = str(item["filename"])
+        dst = out_dir / filename
+        shutil.copy2(wav_path, dst)
+        results.append({"filename": filename, "lang": item["lang"], **meta})
+    report_path = out_dir / "batch_report.json"
+    report_path.write_text(json.dumps(results, indent=2, ensure_ascii=False), encoding="utf-8")
+    return report_path
 
-    parser = argparse.ArgumentParser(description="Serve bilingual VI+JA LMM+TTS on Colab L4")
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Serve bilingual VI+JA LMM+TTS on Colab GPU")
     parser.add_argument("--checkpoints", type=Path, default=Path(os.environ.get("MOTAGE_CKPT_DIR", "/content/motage_ckpt")))
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
+    parser.add_argument("--batch-manifest", type=Path, default=None, help="Synthesize JSON batch manifest and exit")
+    parser.add_argument("--batch-out", type=Path, default=None, help="Output directory for batch WAVs")
     args = parser.parse_args(argv)
     service = ColabModelRuntime(args.checkpoints).load()
+    if args.batch_manifest is not None:
+        out_dir = args.batch_out or (args.checkpoints / "batch_out")
+        report_path = synthesize_batch_manifest(service, args.batch_manifest, out_dir)
+        print(f"OK: synthesized batch -> {report_path}")
+        return 0
+    import uvicorn  # type: ignore[import-not-found]
     app = create_fastapi_app(service)
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0

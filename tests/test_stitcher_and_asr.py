@@ -90,6 +90,29 @@ def test_asr_gate_terminates_after_max_retries_without_infinite_loop(tmp_path: P
     assert report["attempts"] == 3
 
 
+def test_to_kana_normalizes_whisper_japanese_dates_and_digits():
+    from colab_lmm.server.asr_gate import _to_kana_for_compare
+    from colab_lmm.server.guard_ja import MorphToken
+
+    class StubAnalyzer:
+        def tokenize(self, text: str):
+            mapping = {
+                "よん": [MorphToken("よん", "ヨン")],
+                "よん月ついたちです。": [
+                    MorphToken("よん", "ヨン"),
+                    MorphToken("月", "ガツ"),
+                    MorphToken("ついたち", "ツイタチ"),
+                    MorphToken("です", "デス"),
+                    MorphToken("。", ""),
+                ],
+            }
+            return mapping.get(text, [MorphToken(text, text)])
+
+    an = StubAnalyzer()
+    assert _to_kana_for_compare("4", an) == "よん"
+    assert _to_kana_for_compare("4月1日です。", an) == "よんがつついたちです。"
+
+
 def test_vi_cer_detects_tone_mismatch():
     assert cer("bác sĩ", "bạc sĩ", keep_vi_tones=True) > 0.1
     assert cer("bác sĩ", "bác sĩ", keep_vi_tones=True) == 0.0

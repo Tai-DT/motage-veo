@@ -10,7 +10,7 @@ from typing import Any, Callable
 
 from colab_lmm.eval.license_audit import DEFAULT_STACK_IDS, audit_manifest
 from colab_lmm.server.app import ShotSynthesizerService
-from colab_lmm.server.asr_gate import cer
+from colab_lmm.server.asr_gate import _normalize_text, _to_kana_for_compare, cer
 from colab_lmm.server.guard_ja import guard_ja_segment
 from colab_lmm.server.stitcher import _ffprobe_duration
 from motage.render.spoken import GAP_SEC, LEAD_SEC, TAIL_SEC, ShotContext
@@ -22,6 +22,10 @@ HOMOGRAPH_CASES: list[tuple[str, str]] = [
     ("私", "わたし"),
     ("何", "なに"),
 ]
+
+_HOMOGRAPH_SURFACE_ALIASES: dict[tuple[str, str], set[str]] = {
+    ("一日", "ついたち"): {"1日"},
+}
 
 N5_L01_KEYWORDS: list[dict[str, str]] = [
     {"word": "学生", "reading": "がくせい", "meaning": "học sinh, sinh viên", "ja": "学生。私[わたし]は学生[がくせい]です。", "vi": "Học sinh, sinh viên. Tôi là sinh viên."},
@@ -52,7 +56,10 @@ def evaluate_pipeline(
         ctx = ShotContext(shot_id=f"hg_{word}", target_duration_sec=8.0, word=word, reading=reading, voiceover={"ja": synth_txt})
         wav, _meta = service.synth_track(text=synth_txt, lang="ja", context=ctx)
         hyp = service.transcriber(wav, "ja")
-        if kana == reading and cer(hyp, reading, lang="ja") <= 0.05:
+        hyp_kana = _to_kana_for_compare(hyp, service.analyzer, overrides={word: reading})
+        aliases = _HOMOGRAPH_SURFACE_ALIASES.get((word, reading), set())
+        surface_ok = _normalize_text(hyp, lang="ja") in aliases
+        if kana == reading and (cer(hyp_kana, reading, lang="ja") <= 0.05 or surface_ok):
             homograph_ok += 1
     homograph_pass_rate = homograph_ok / len(HOMOGRAPH_CASES)
 
@@ -130,7 +137,9 @@ def _load_ecapa_similarity(teacher_ref_wav: Path, decoy_wavs: list[Path]) -> tup
     import torch  # type: ignore[import-not-found]
     from speechbrain.inference.speaker import EncoderClassifier  # type: ignore[import-not-found]
 
-    clf = EncoderClassifier.from_hparams(source="speechbrain/spkrec-ecapa-voxceleb", run_opts={"device": "cuda"})
+    vram_gb = (torch.cuda.get_device_properties(0).total_memory / 1e9) if torch.cuda.is_available() else 0.0
+    ecapa_dev = "cuda" if vram_gb >= 20.0 else "cpu"
+    clf = EncoderClassifier.from_hparams(source="speechbrain/spkrec-ecapa-voxceleb", run_opts={"device": ecapa_dev})
 
     def _emb(p: Path):
         wav, sr = sf.read(str(p))

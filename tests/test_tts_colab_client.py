@@ -82,6 +82,12 @@ def test_colab_tts_client_caches_and_sends_shot_context(tmp_path: Path, monkeypa
         assert wav2 == wav1
         assert dur2 == dur1
         assert len(received) == 1
+
+        # Offline cache hit also works without MOTAGE_COLAB_TTS_URL
+        monkeypatch.delenv("MOTAGE_COLAB_TTS_URL")
+        wav3, dur3 = tts.synth("学生。私は学生です。", "ja", out_dir, context=ctx)
+        assert wav3 == wav1
+        assert dur3 == dur1
     finally:
         server.shutdown()
         server.server_close()
