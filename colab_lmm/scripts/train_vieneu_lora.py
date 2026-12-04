@@ -28,23 +28,29 @@ def main(argv: list[str] | None = None) -> int:
     ft_dir = args.repo_dir / "finetune"
     ds_dst = ft_dir / "dataset"
     raw_dst = ds_dst / "raw_audio"
-    if ds_dst.exists():
-        shutil.rmtree(ds_dst)
-    raw_dst.mkdir(parents=True, exist_ok=True)
-    src_dir = args.ckpt_dir / "vi_speaker"
-    shutil.copy2(src_dir / "metadata.csv", ds_dst / "metadata.csv")
-    for wav in (src_dir / "raw_audio").glob("*.wav"):
-        shutil.copy2(wav, raw_dst / wav.name)
+    parquet_path = ds_dst / "train.parquet"
+    if not parquet_path.exists():
+        if ds_dst.exists():
+            shutil.rmtree(ds_dst)
+        raw_dst.mkdir(parents=True, exist_ok=True)
+        src_dir = args.ckpt_dir / "vi_speaker"
+        shutil.copy2(src_dir / "metadata.csv", ds_dst / "metadata.csv")
+        for wav in (src_dir / "raw_audio").glob("*.wav"):
+            shutil.copy2(wav, raw_dst / wav.name)
 
-    runs_dir = args.ckpt_dir / "vieneu_runs"
+    local_ref_wav = ds_dst / "teacher_ref.wav"
+    shutil.copy2(args.ckpt_dir / "teacher_ref.wav", local_ref_wav)
+
+    runs_dir = ft_dir / "output"
     runs_dir.mkdir(parents=True, exist_ok=True)
 
-    # 1. Encode audio + phonemize + extract 192-d speaker embeddings
-    subprocess.run(
-        ["python", str(ft_dir / "prepare_dataset.py"), "--dataset-dir", str(ds_dst)],
-        cwd=str(args.repo_dir),
-        check=True,
-    )
+    # 1. Encode audio + phonemize + extract 192-d speaker embeddings (reuse if already curated for this dataset)
+    if not parquet_path.exists():
+        subprocess.run(
+            ["python", str(ft_dir / "prepare_dataset.py"), "--dataset-dir", str(ds_dst)],
+            cwd=str(args.repo_dir),
+            check=True,
+        )
 
     # 2. Train LoRA on backbone + merge full v3-Turbo model
     subprocess.run(
@@ -52,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
             "python",
             str(ft_dir / "train_lora.py"),
             "--data",
-            str(ds_dst / "train.parquet"),
+            str(parquet_path),
             "--run",
             "noryokudo_teacher",
             "--output-dir",
@@ -82,7 +88,7 @@ def main(argv: list[str] | None = None) -> int:
             "python",
             str(ft_dir / "make_voice.py"),
             "--audio",
-            str(args.ckpt_dir / "teacher_ref.wav"),
+            str(local_ref_wav),
             "--name",
             "noryokudo_teacher",
             "--description",
