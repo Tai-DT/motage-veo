@@ -1,4 +1,4 @@
-"""Train Layer 1 QLoRA adapter on Qwen/Qwen3-4B (Apache 2.0) for SpokenScript rewriting."""
+"""Train Layer 1 LoRA adapter on Qwen/Qwen3-4B (Apache 2.0) in native bf16 for SpokenScript rewriting."""
 from __future__ import annotations
 
 import argparse
@@ -12,17 +12,16 @@ from colab_lmm.eval.license_audit import audit_manifest
 def main(argv: list[str] | None = None) -> int:
     import torch  # type: ignore[import-not-found]
     from datasets import Dataset  # type: ignore[import-not-found]
-    from peft import LoraConfig, get_peft_model, prepare_model_for_kbit_training  # type: ignore[import-not-found]
+    from peft import LoraConfig, get_peft_model  # type: ignore[import-not-found]
     from transformers import (  # type: ignore[import-not-found]
         AutoModelForCausalLM,
         AutoTokenizer,
-        BitsAndBytesConfig,
         DataCollatorForSeq2Seq,
         Trainer,
         TrainingArguments,
     )
 
-    parser = argparse.ArgumentParser(description="QLoRA fine-tune Qwen/Qwen3-4B SpokenScript rewriter")
+    parser = argparse.ArgumentParser(description="LoRA fine-tune Qwen/Qwen3-4B SpokenScript rewriter")
     parser.add_argument("--model-id", default="Qwen/Qwen3-4B")
     parser.add_argument("--train-jsonl", type=Path, default=Path("/content/motage_repo/colab_lmm/data/script_train.jsonl"))
     parser.add_argument("--out-dir", type=Path, default=Path(os.environ.get("MOTAGE_CKPT_DIR", "/content/motage_ckpt")) / "qwen3_4b_script_lora")
@@ -56,18 +55,15 @@ def main(argv: list[str] | None = None) -> int:
 
     ds = Dataset.from_list(rows).map(_tokenize, remove_columns=list(rows[0].keys()))
 
-    bnb_cfg = BitsAndBytesConfig(
-        load_in_4bit=True,
-        bnb_4bit_quant_type="nf4",
-        bnb_4bit_use_double_quant=True,
-        bnb_4bit_compute_dtype=torch.bfloat16,
-    )
     model = AutoModelForCausalLM.from_pretrained(
         args.model_id,
-        quantization_config=bnb_cfg,
+        torch_dtype=torch.bfloat16,
         device_map="auto",
     )
-    model = prepare_model_for_kbit_training(model)
+    model.config.use_cache = False
+    model.gradient_checkpointing_enable()
+    model.enable_input_require_grads()
+
     lora_cfg = LoraConfig(
         r=16,
         lora_alpha=32,
@@ -82,13 +78,13 @@ def main(argv: list[str] | None = None) -> int:
     args.out_dir.mkdir(parents=True, exist_ok=True)
     t_args = TrainingArguments(
         output_dir=str(args.out_dir / "runs"),
-        per_device_train_batch_size=4,
-        gradient_accumulation_steps=4,
+        per_device_train_batch_size=8,
+        gradient_accumulation_steps=2,
         learning_rate=2e-4,
         num_train_epochs=args.epochs,
         max_steps=args.max_steps,
         bf16=True,
-        logging_steps=20,
+        logging_steps=25,
         save_strategy="no",
         report_to="none",
     )
@@ -101,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
     trainer.train()
     model.save_pretrained(str(args.out_dir))
     tok.save_pretrained(str(args.out_dir))
-    print(f"OK: saved Qwen3-4B QLoRA adapter -> {args.out_dir}")
+    print(f"OK: saved Qwen3-4B LoRA adapter -> {args.out_dir}")
     return 0
 
 
