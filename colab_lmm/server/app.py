@@ -221,13 +221,15 @@ class ColabModelRuntime:
         # 3. Layer 2b Japanese specialist Qwen3-TTS-1.7B SFT checkpoint
         import importlib.util
 
+        vram_gb = (torch.cuda.get_device_properties(0).total_memory / 1e9) if torch.cuda.is_available() else 0.0
+        tts_dtype = torch.bfloat16 if (vram_gb >= 20.0 and torch.cuda.is_bf16_supported()) else torch.float16
         attn_impl = "flash_attention_2" if importlib.util.find_spec("flash_attn") else "sdpa"
         ja_ckpt = self.checkpoint_root / "qwen3_tts_ja_sft"
         ja_model_path = _resolve_model_dir(ja_ckpt, "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
         self.qwen_tts = Qwen3TTSModel.from_pretrained(
             ja_model_path,
             device_map="cuda:0",
-            dtype=torch.bfloat16,
+            dtype=tts_dtype,
             attn_implementation=attn_impl,
         )
         self.ja_speaker = meta.get("ja_speaker_name", "noryokudo_teacher")

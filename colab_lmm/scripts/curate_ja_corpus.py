@@ -59,10 +59,12 @@ def main(argv: list[str] | None = None) -> int:
     print(f"[curate_ja] Candidate Japanese phrases: {len(ja_items)}", flush=True)
     import importlib.util
 
+    vram_gb = (torch.cuda.get_device_properties(0).total_memory / 1e9) if torch.cuda.is_available() else 0.0
+    use_dtype = torch.bfloat16 if (vram_gb >= 20.0 and torch.cuda.is_bf16_supported()) else torch.float16
     attn_impl = "flash_attention_2" if importlib.util.find_spec("flash_attn") else "sdpa"
     analyzer = FugashiAnalyzer()
     tts = Qwen3TTSModel.from_pretrained(
-        args.base_tts, device_map="cuda:0", dtype=torch.bfloat16, attn_implementation=attn_impl
+        args.base_tts, device_map="cuda:0", dtype=use_dtype, attn_implementation=attn_impl
     )
     asr_ja = pipeline(
         "automatic-speech-recognition",

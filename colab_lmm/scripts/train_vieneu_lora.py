@@ -53,33 +53,33 @@ def main(argv: list[str] | None = None) -> int:
         )
 
     # 2. Train LoRA on backbone + merge full v3-Turbo model
-    subprocess.run(
-        [
-            "python",
-            str(ft_dir / "train_lora.py"),
-            "--data",
-            str(parquet_path),
-            "--run",
-            "noryokudo_teacher",
-            "--output-dir",
-            str(runs_dir),
-            "--base",
-            args.model_id,
-            "--epochs",
-            str(args.epochs),
-            "--batch-size",
-            "4",
-            "--grad-accum",
-            "4",
-            "--eval-every",
-            "25",
-            "--save-every",
-            "100",
-            "--merge",
-        ],
-        cwd=str(args.repo_dir),
-        check=True,
-    )
+    import torch  # type: ignore[import-not-found]
+    train_cmd = [
+        "python",
+        str(ft_dir / "train_lora.py"),
+        "--data",
+        str(parquet_path),
+        "--run",
+        "noryokudo_teacher",
+        "--output-dir",
+        str(runs_dir),
+        "--base",
+        args.model_id,
+        "--epochs",
+        str(args.epochs),
+        "--batch-size",
+        "4",
+        "--grad-accum",
+        "4",
+        "--eval-every",
+        "25",
+        "--save-every",
+        "100",
+        "--merge",
+    ]
+    if not torch.cuda.is_bf16_supported() or torch.cuda.get_device_properties(0).total_memory / 1e9 < 20.0:
+        train_cmd.append("--no-bf16")
+    subprocess.run(train_cmd, cwd=str(args.repo_dir), check=True)
 
     merged_dir = runs_dir / "noryokudo_teacher" / "merged"
     # 3. Embed speaker preset inside voices_v3_turbo.json for inference
