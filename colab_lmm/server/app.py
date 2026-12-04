@@ -158,6 +158,16 @@ class ShotSynthesizerService:
         }
 
 
+def _resolve_model_dir(root: Path, fallback: str) -> str:
+    if root.exists():
+        if (root / "config.json").exists():
+            return str(root)
+        ckpts = sorted([d for d in root.glob("checkpoint-*") if d.is_dir()])
+        if ckpts:
+            return str(ckpts[-1])
+    return fallback
+
+
 class ColabModelRuntime:
     """Lazy loader for GPU inference models on Google Colab L4."""
 
@@ -209,7 +219,7 @@ class ColabModelRuntime:
 
         # 3. Layer 2b Japanese specialist Qwen3-TTS-1.7B SFT checkpoint
         ja_ckpt = self.checkpoint_root / "qwen3_tts_ja_sft"
-        ja_model_path = str(ja_ckpt) if ja_ckpt.exists() else "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+        ja_model_path = _resolve_model_dir(ja_ckpt, "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
         self.qwen_tts = Qwen3TTSModel.from_pretrained(
             ja_model_path,
             device_map="cuda:0",
