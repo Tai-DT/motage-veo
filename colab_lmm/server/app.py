@@ -208,22 +208,27 @@ class ColabModelRuntime:
         self.llm = PeftModel.from_pretrained(base_llm, str(adapter_dir)) if adapter_dir.exists() else base_llm
         self.tok = AutoTokenizer.from_pretrained("Qwen/Qwen3-4B")
 
-        # 2. Layer 2a Vietnamese specialist VieNeu-TTS + LoRA
-        vieneu_lora = self.checkpoint_root / "vieneu_teacher_lora"
-        self.vieneu = Vieneu(lora_path=str(vieneu_lora)) if hasattr(Vieneu, "__init__") and vieneu_lora.exists() else Vieneu()
-        self.vieneu_voice = (
-            self.vieneu.get_preset_voice(meta.get("vieneu_speaker_id"))
-            if hasattr(self.vieneu, "get_preset_voice") and meta.get("vieneu_speaker_id")
-            else None
-        )
+        # 2. Layer 2a Vietnamese specialist VieNeu-TTS v3 Turbo + merged LoRA speaker
+        merged_dir = self.checkpoint_root / "vieneu_teacher_merged"
+        if merged_dir.exists():
+            self.vieneu = Vieneu(mode="v3turbo", backbone_repo=str(merged_dir))
+            vi_voice_id = meta.get("vi_voice_name", "noryokudo_teacher")
+        else:
+            self.vieneu = Vieneu(mode="v3turbo")
+            vi_voice_id = meta.get("preset", "Ngọc Huyền")
+        self.vieneu_voice = self.vieneu.get_preset_voice(vi_voice_id)
 
         # 3. Layer 2b Japanese specialist Qwen3-TTS-1.7B SFT checkpoint
+        import importlib.util
+
+        attn_impl = "flash_attention_2" if importlib.util.find_spec("flash_attn") else "sdpa"
         ja_ckpt = self.checkpoint_root / "qwen3_tts_ja_sft"
         ja_model_path = _resolve_model_dir(ja_ckpt, "Qwen/Qwen3-TTS-12Hz-1.7B-Base")
         self.qwen_tts = Qwen3TTSModel.from_pretrained(
             ja_model_path,
             device_map="cuda:0",
             dtype=torch.bfloat16,
+            attn_implementation=attn_impl,
         )
         self.ja_speaker = meta.get("ja_speaker_name", "noryokudo_teacher")
 
@@ -261,15 +266,8 @@ class ColabModelRuntime:
                 return fallback_rule_script(ctx)
 
         def _synth_vi(text: str, _rate: float, out_wav: Path) -> Path:
-            kwargs: dict[str, Any] = {}
-            if self.vieneu_voice is not None:
-                kwargs["voice"] = self.vieneu_voice
-            elif self.teacher_ref_wav is not None:
-                kwargs["ref_audio"] = str(self.teacher_ref_wav)
-                kwargs["ref_text"] = meta.get("teacher_ref_text", "")
-            audio = self.vieneu.infer(text=text, **kwargs)
-            sr = getattr(self.vieneu, "sample_rate", 24000)
-            sf.write(str(out_wav), audio, sr)
+            audio = self.vieneu.infer(text=text, voice=self.vieneu_voice, denoise=True)
+            self.vieneu.save(audio, str(out_wav))
             return out_wav
 
         def _synth_ja(text: str, _rate: float, out_wav: Path) -> Path:

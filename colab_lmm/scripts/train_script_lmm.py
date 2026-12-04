@@ -24,7 +24,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="QLoRA fine-tune Qwen/Qwen3-4B SpokenScript rewriter")
     parser.add_argument("--model-id", default="Qwen/Qwen3-4B")
-    parser.add_argument("--train-jsonl", type=Path, default=Path("/content/script_train.jsonl"))
+    parser.add_argument("--train-jsonl", type=Path, default=Path("/content/motage_repo/colab_lmm/data/script_train.jsonl"))
     parser.add_argument("--out-dir", type=Path, default=Path(os.environ.get("MOTAGE_CKPT_DIR", "/content/motage_ckpt")) / "qwen3_4b_script_lora")
     parser.add_argument("--epochs", type=int, default=2)
     parser.add_argument("--max-steps", type=int, default=-1)

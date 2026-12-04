@@ -33,17 +33,31 @@ ALLOWLIST: dict[str, LicenseEntry] = {
     ),
     "pnnbao-ump/VieNeu-TTS": LicenseEntry(
         id="pnnbao-ump/VieNeu-TTS",
-        role="Layer 2 Vietnamese specialist TTS backbone",
+        role="Layer 2 Vietnamese specialist TTS repo",
         license="Apache 2.0",
         commercial_ok=True,
         source_note="Phạm Nguyễn Ngọc Bảo VieNeu-TTS base model (Apache 2.0)",
     ),
-    "pnnbao-ump/VieNeu-TTS-140h": LicenseEntry(
-        id="pnnbao-ump/VieNeu-TTS-140h",
-        role="Single-speaker teacher_ref.wav + Vietnamese LoRA dataset",
+    "pnnbao-ump/VieNeu-TTS-v3-Turbo": LicenseEntry(
+        id="pnnbao-ump/VieNeu-TTS-v3-Turbo",
+        role="Layer 2 Vietnamese specialist v3-Turbo model & presets (Ngọc Huyền)",
         license="Apache 2.0",
         commercial_ok=True,
-        source_note="140h clean Vietnamese corpus under Apache 2.0 (excludes 1000h CC-BY-NC)",
+        source_note="Public ungated Apache 2.0 model weights and built-in studio presets",
+    ),
+    "pnnbao-ump/VieNeu-TTS-140h": LicenseEntry(
+        id="pnnbao-ump/VieNeu-TTS-140h",
+        role="Optional gated Vietnamese corpus (requires HF auth)",
+        license="Apache 2.0",
+        commercial_ok=True,
+        source_note="140h Vietnamese corpus under Apache 2.0 (excludes 1000h CC-BY-NC)",
+    ),
+    "google/fleurs": LicenseEntry(
+        id="google/fleurs",
+        role="Optional multilingual attribution benchmark corpus",
+        license="CC-BY-4.0",
+        commercial_ok=True,
+        source_note="Google FLEURS public speech corpus under CC-BY-4.0",
     ),
     "SEACrowd/bud500": LicenseEntry(
         id="SEACrowd/bud500",
@@ -134,11 +148,11 @@ FORBIDDEN_SUBSTRINGS: tuple[tuple[str, str], ...] = (
 DEFAULT_STACK_IDS: list[str] = [
     "Qwen/Qwen3-4B",
     "pnnbao-ump/VieNeu-TTS",
-    "pnnbao-ump/VieNeu-TTS-140h",
+    "pnnbao-ump/VieNeu-TTS-v3-Turbo",
     "Qwen/Qwen3-TTS-12Hz-1.7B-Base",
     "Qwen/Qwen3-TTS-Tokenizer-12Hz",
     "hexgrad/Kokoro-82M",
-    "mozilla-foundation/common_voice_16_1",
+    "google/fleurs",
     "kotoba-tech/kotoba-whisper-v2.0",
     "openai/whisper-large-v3-turbo",
 ]

@@ -23,7 +23,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="Build clean JA corpus distilled in teacher_ref.wav timbre")
     parser.add_argument("--base-tts", default="Qwen/Qwen3-TTS-12Hz-1.7B-Base")
-    parser.add_argument("--script-train-jsonl", type=Path, default=Path("/content/script_train.jsonl"))
+    parser.add_argument("--script-train-jsonl", type=Path, default=Path("/content/motage_repo/colab_lmm/data/script_train.jsonl"))
     parser.add_argument("--ckpt-dir", type=Path, default=Path(os.environ.get("MOTAGE_CKPT_DIR", "/content/motage_ckpt")))
     parser.add_argument("--target-clips", type=int, default=260)
     args = parser.parse_args(argv)
@@ -57,8 +57,13 @@ def main(argv: list[str] | None = None) -> int:
             break
 
     print(f"[curate_ja] Candidate Japanese phrases: {len(ja_items)}", flush=True)
+    import importlib.util
+
+    attn_impl = "flash_attention_2" if importlib.util.find_spec("flash_attn") else "sdpa"
     analyzer = FugashiAnalyzer()
-    tts = Qwen3TTSModel.from_pretrained(args.base_tts, device_map="cuda:0", dtype=torch.bfloat16)
+    tts = Qwen3TTSModel.from_pretrained(
+        args.base_tts, device_map="cuda:0", dtype=torch.bfloat16, attn_implementation=attn_impl
+    )
     asr_ja = pipeline(
         "automatic-speech-recognition",
         model="kotoba-tech/kotoba-whisper-v2.0",
