@@ -167,12 +167,20 @@ class FlowDriver:
         raise UiDrift(step, key, self.dump(step))
 
     def _dismiss_backdrops(self) -> None:
+        self.check_hard_stop()
         for _ in range(3):
             bd = self.page.locator(".cdk-overlay-backdrop-showing")
-            if not bd.count():
+            dlg = self.page.get_by_role("dialog")
+            has_dlg = bool(dlg.count() and dlg.first.is_visible())
+            if not bd.count() and not has_dlg:
                 return
             self.page.keyboard.press("Escape")
             time.sleep(0.3)
+            if has_dlg and dlg.count() and dlg.first.is_visible():
+                close = dlg.first.get_by_role("button", name=re.compile("đóng|close|huỷ|cancel", re.I))
+                if close.count() and close.first.is_visible():
+                    close.first.click(force=True)
+                    time.sleep(0.3)
             if bd.count():
                 try:
                     bd.first.click(position={"x": 5, "y": 5}, force=True)
@@ -406,16 +414,36 @@ class FlowDriver:
         dest.parent.mkdir(parents=True, exist_ok=True)
         tile = self.tile(clip_id)
         if self.sel.has("download_button"):
-            tile.scroll_into_view_if_needed()
-            box = tile.bounding_box()
-            if box:
-                self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
-            else:
-                tile.hover()
-            self.wait(0.4, 0.8)
+            self._dismiss_backdrops()
+            for attempt in range(2):
+                self.page.mouse.move(10, 10)
+                time.sleep(0.2)
+                tile.scroll_into_view_if_needed()
+                box = tile.bounding_box()
+                if box:
+                    self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                else:
+                    tile.hover()
+                self.wait(0.5, 0.9)
+                if not self.sel.has("tile_menu_button"):
+                    break
+                try:
+                    menu_btn = self.find("tile_menu_button", "download", timeout_ms=4000, scope=tile)
+                    break
+                except UiDrift:
+                    if attempt == 1:
+                        raise
+                    self._dismiss_backdrops()
             if self.sel.has("tile_menu_button"):
-                self.find("tile_menu_button", "download", scope=tile).click(force=True)
-                self.wait(0.4, 0.8)
+                for _ in range(3):
+                    menu_btn.click(force=True)
+                    time.sleep(0.5)
+                    if menu_btn.get_attribute("aria-expanded") == "true" or self.page.get_by_role("menu").count():
+                        break
+                    if box:
+                        self.page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+                        time.sleep(0.3)
+                self.wait(0.3, 0.6)
             dl_btn = self.find("download_button", "download")
             if self.sel.has("download_option"):
                 dl_btn.hover()

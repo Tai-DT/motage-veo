@@ -123,28 +123,33 @@ def _word_card(img: Image.Image, cue: Cue) -> None:
     W, H = img.size
     d = ImageDraw.Draw(img)
     m = min(W, H)
-    fw, fr, fm = int(m * 0.15), int(m * 0.055), int(m * 0.062)
-    word, reading, meaning = cue.word or "", cue.reading or "", cue.meaning or ""
-    card_w = W * 0.82
-    card_h = fr * 1.6 + fw * 1.25 + fm * 1.8 + m * 0.06
-    cy = H * (0.30 if H > W else 0.42)
-    top = cy - card_h / 2
+    fw, fr, fm = int(m * 0.092), int(m * 0.038), int(m * 0.044)
+    word = cue.word or ""
+    reading = cue.reading if (cue.reading and cue.reading != word) else ""
+    meaning = cue.meaning or ""
+    card_w = W * 0.84
+    if word:
+        wf = get_font(word, fw)
+        if wf.getlength(word) > card_w * 0.88:
+            fw = max(24, int(fw * (card_w * 0.88) / wf.getlength(word)))
+    m_lines = wrap(meaning, get_font(meaning, fm), card_w * 0.9) if meaning else []
+    card_h = (fr * 1.35 if reading else 0) + fw * 1.18 + fm * 1.25 * max(1, len(m_lines)) + m * 0.042
+    top = H * (0.03 if H > W else 0.05)
     d.rounded_rectangle([(W - card_w) / 2, top, (W + card_w) / 2, top + card_h],
-                        radius=int(m * 0.04), fill=(10, 14, 30, 170))
-    y = top + m * 0.03
+                        radius=int(m * 0.032), fill=(10, 14, 30, 185))
+    y = top + m * 0.02
     if reading:
         rf = get_font(reading, fr)
         d.text((W / 2 - rf.getlength(reading) / 2, y), reading, font=rf, fill=WHITE)
-    y += fr * 1.6
+        y += fr * 1.35
     if word:
         wf = get_font(word, fw)
         d.text((W / 2 - wf.getlength(word) / 2, y), word, font=wf, fill=WHITE,
                stroke_width=int(fw * 0.03), stroke_fill=BLACK)
-    y += fw * 1.25
-    if meaning:
-        for ln in wrap(meaning, get_font(meaning, fm), card_w * 0.9):
-            _draw_line(d, ln, W / 2, y, fm, fill=YELLOW, stroke=False)
-            y += fm * 1.2
+    y += fw * 1.18
+    for ln in m_lines:
+        _draw_line(d, ln, W / 2, y, fm, fill=YELLOW, stroke=False)
+        y += fm * 1.25
 
 
 def _title(img: Image.Image, cue: Cue) -> None:
