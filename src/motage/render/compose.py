@@ -10,6 +10,7 @@ from .. import ffutil
 from ..project import ASSETS, log
 from ..schema import Project, Shot
 from . import reframe, subtitles, tts
+from .spoken import ShotContext
 
 FPS = 30
 XF = 0.25  # crossfade seconds
@@ -92,10 +93,22 @@ def shot_segment(p: Project, s: Shot, idx: int, size: tuple[int, int], synth: Sy
     clip = p.dir / s.takes[s.selected].file
     tmp = p.dir / "tmp"
     lines: list[Line] = []
+    ov = s.overlay
+    ctx = ShotContext(
+        shot_id=s.id,
+        target_duration_sec=s.duration or 8.0,
+        word=ov.word if ov else None,
+        reading=ov.reading if ov else None,
+        meaning=ov.meaning if ov else None,
+        voiceover=s.voiceover,
+    )
     for lang in p.language.voice:
         text = s.voiceover.get(lang)
         if text:
-            audio, d = synth(text, lang, tmp / "tts")
+            if synth is tts.synth:
+                audio, d = tts.synth(text, lang, tmp / "tts", context=ctx)
+            else:
+                audio, d = synth(text, lang, tmp / "tts")
             lines.append(Line(lang, text, audio, d))
     vo_total = sum(ln.dur for ln in lines) + GAP * max(0, len(lines) - 1)
     base = min(ffutil.duration(clip), s.duration or 999)
