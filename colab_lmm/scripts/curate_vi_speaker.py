@@ -11,33 +11,56 @@ from colab_lmm.server.asr_gate import cer
 
 
 def _collect_teacher_texts(script_train_jsonl: Path, target_count: int) -> list[str]:
-    texts: list[str] = []
+    singles: list[str] = []
     seen: set[str] = set()
     rows = [json.loads(ln) for ln in script_train_jsonl.read_text(encoding="utf-8").splitlines() if ln.strip()]
 
-    # Include standalone JLPT utterances plus paired two-sentence clips (~6-10s) for teacher_ref.wav
     for rec in rows:
         asst = json.loads(rec["messages"][2]["content"])
         for seg in asst.get("vi_segments", []):
             txt = seg["text"].strip()
-            if 15 <= len(txt) <= 180 and txt not in seen:
+            if 16 <= len(txt) <= 170 and txt not in seen:
                 seen.add(txt)
-                texts.append(txt)
-        if len(texts) >= target_count:
+                singles.append(txt)
+        if len(singles) >= target_count * 2:
             break
 
-    # Add 12 rich 7-10s pedagogical anchor candidates near the top
-    anchor_lines = [
+    # Pair shorter sentences (< 75 chars) so every clip naturally lands in 3.5s - 10.5s
+    texts: list[str] = [
         "Xin chào các bạn, hôm nay chúng ta cùng học năm từ vựng tiếng Nhật trình độ Nờ năm thật chậm và rõ ràng nhé.",
         "Khi gặp từ Hán mới, hãy nghe kỹ từ gốc trước, nghỉ một nhịp ngắn, rồi luyện đọc theo câu ví dụ hoàn chỉnh.",
         "Chú ý phát âm rõ nguyên âm dài và âm ngắt để người Nhật nghe hiểu ngay từ lần đầu giao tiếp hằng ngày.",
         "Nghĩa là học sinh, hay sinh viên. Ví dụ: tôi là sinh viên năm nhất và đang tự học tiếng Nhật mỗi ngày.",
     ]
-    for line in reversed(anchor_lines):
-        if line not in seen:
-            texts.insert(0, line)
-            seen.add(line)
-    return texts[: target_count + 8]
+    i = 0
+    while i < len(singles) and len(texts) < target_count + 40:
+        cur = singles[i]
+        if len(cur) < 75 and i + 1 < len(singles):
+            paired = f"{cur} {singles[i + 1]}"
+            if len(paired) <= 190:
+                texts.append(paired)
+                i += 2
+                continue
+        texts.append(cur)
+        i += 1
+    return texts[: target_count + 40]
+
+
+def _trim_silence(audio, sr: int):
+    import numpy as np  # type: ignore[import-not-found]
+
+    nz = np.where(np.abs(audio) > 0.012)[0]
+    if not len(nz):
+        return audio
+    start = max(0, int(nz[0]) - int(0.015 * sr))
+    end = min(len(audio), int(nz[-1]) + int(0.012 * sr))
+    # Align cut near natural codec frame (80ms) tail without leaving trailing digital silence frames
+    frame_samples = int(0.08 * sr)
+    trimmed = audio[start:end]
+    rem = len(trimmed) % frame_samples
+    if rem > 0 and rem < int(0.025 * sr) and len(trimmed) > frame_samples:
+        trimmed = trimmed[: len(trimmed) - rem]
+    return np.asarray(trimmed, dtype=np.float32)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -53,14 +76,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--preset", default="Ngọc Huyền")
     parser.add_argument("--script-train-jsonl", type=Path, default=Path("/content/motage_repo/colab_lmm/data/script_train.jsonl"))
     parser.add_argument("--out-dir", type=Path, default=Path(os.environ.get("MOTAGE_CKPT_DIR", "/content/motage_ckpt")))
-    parser.add_argument("--target-clips", type=int, default=180)
+    parser.add_argument("--target-clips", type=int, default=160)
     args = parser.parse_args(argv)
 
     ok, violations = audit_manifest([args.model_id, "openai/whisper-large-v3-turbo"])
     if not ok:
         raise RuntimeError(f"License violation: {violations}")
 
-    texts = _collect_teacher_texts(args.script_train_jsonl, args.target_clips + 40)
+    texts = _collect_teacher_texts(args.script_train_jsonl, args.target_clips + 30)
     print(f"[curate_vi] Initializing Vieneu(mode='v3turbo') preset={args.preset!r} for {len(texts)} lines...", flush=True)
     tts = Vieneu(mode="v3turbo")
     voice = tts.get_preset_voice(args.preset)
@@ -75,6 +98,9 @@ def main(argv: list[str] | None = None) -> int:
 
     spk_dir = args.out_dir / "vi_speaker"
     raw_dir = spk_dir / "raw_audio"
+    if raw_dir.exists():
+        for old in raw_dir.glob("*.wav"):
+            old.unlink()
     raw_dir.mkdir(parents=True, exist_ok=True)
     decoy_dir = args.out_dir / "decoys"
     decoy_dir.mkdir(parents=True, exist_ok=True)
@@ -82,19 +108,18 @@ def main(argv: list[str] | None = None) -> int:
     kept: list[tuple[str, str, float]] = []
     meta_lines: list[str] = []
 
-    for idx, txt in enumerate(texts):
-        audio = np.asarray(tts.infer(text=txt, voice=voice, denoise=True), dtype=np.float32)
+    for txt in texts:
+        audio = np.asarray(tts.infer(text=txt, voice=voice, denoise=True, silence_p=0.0), dtype=np.float32)
         if audio.ndim > 1:
             audio = audio.mean(axis=1)
-        if sr_out != 24000:
-            audio = soxr.resample(audio, sr_out, 24000)
-        dur = len(audio) / 24000.0
-        if not (2.2 <= dur <= 14.0):
+        audio = _trim_silence(audio, sr_out)
+        dur = len(audio) / float(sr_out)
+        if not (3.2 <= dur <= 14.0):
             continue
 
         fname = f"vi_{len(kept):04d}.wav"
         wav_path = raw_dir / fname
-        sf.write(str(wav_path), audio, 24000, subtype="PCM_16")
+        sf.write(str(wav_path), audio, sr_out, subtype="PCM_16")
 
         hyp = str(asr_vi(str(wav_path), generate_kwargs={"language": "vi"}).get("text", "")).strip()
         err = cer(hyp, txt, lang="vi", keep_vi_tones=True)
@@ -115,7 +140,7 @@ def main(argv: list[str] | None = None) -> int:
 
     (spk_dir / "metadata.csv").write_text("\n".join(meta_lines) + "\n", encoding="utf-8")
 
-    # Pick clearest 6.5-10.5s sample for canonical teacher_ref.wav
+    # Save 24kHz mono teacher_ref.wav (canonical reference across VieNeu & Qwen3-TTS)
     ref_candidates = [(dur, fname, txt) for fname, txt, dur in kept if 6.0 <= dur <= 10.5]
     if ref_candidates:
         ref_candidates.sort(reverse=True)
@@ -124,10 +149,13 @@ def main(argv: list[str] | None = None) -> int:
         kept_sorted = sorted(kept, key=lambda x: x[2], reverse=True)
         ref_fname, ref_txt, _ = kept_sorted[0]
 
+    ref_samples, ref_sr = sf.read(str(raw_dir / ref_fname), dtype="float32")
+    if ref_sr != 24000:
+        ref_samples = soxr.resample(ref_samples, ref_sr, 24000)
     teacher_ref = args.out_dir / "teacher_ref.wav"
-    teacher_ref.write_bytes((raw_dir / ref_fname).read_bytes())
+    sf.write(str(teacher_ref), ref_samples, 24000, subtype="PCM_16")
 
-    # Same-gender Apache-2.0 decoy samples for ECAPA cosine separation benchmark
+    # Same-gender Apache-2.0 decoy samples at 24kHz for ECAPA cosine separation benchmark
     decoy_wavs: list[str] = []
     for decoy_name in ("Trúc Ly", "Mai Anh", "Đoan Trang"):
         try:
