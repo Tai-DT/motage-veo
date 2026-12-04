@@ -4,3 +4,5 @@ debug/
 __pycache__/
 *.pyc
 .DS_Store
+colab_lmm/data/
+colab_lmm/checkpoints/
