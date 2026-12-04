@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -15,35 +16,37 @@ def _patch_sft_script(ft_dir: Path, low_vram_t4: bool) -> Path:
     txt = src.read_text(encoding="utf-8")
     if importlib.util.find_spec("flash_attn") is None:
         txt = txt.replace('attn_implementation="flash_attention_2"', 'attn_implementation="sdpa"')
-    if importlib.util.find_spec("tensorboard") is None:
-        txt = txt.replace(', log_with="tensorboard"', "")
+
+    # Unconditionally remove log_with="tensorboard" because upstream omits logging_dir
     if low_vram_t4:
-        # Avoid FP16 GradScaler unscale errors and 27GB AdamW OOM on 16GB T4 by freezing
-        # unused speaker_encoder + lower talker blocks and using bitsandbytes AdamW8bit
-        txt = txt.replace(
-            'Accelerator(gradient_accumulation_steps=4, mixed_precision="bf16")',
+        txt = re.sub(
+            r"Accelerator\([^)]*\)",
             'Accelerator(gradient_accumulation_steps=8, mixed_precision="no")',
+            txt,
+            count=1,
         )
-        txt = txt.replace(
-            'torch_dtype=torch.bfloat16,',
-            'torch_dtype=torch.float16,',
-        )
-        txt = txt.replace(
-            'from torch.optim import AdamW',
-            'from bitsandbytes.optim import AdamW8bit as AdamW',
-        )
-        old_opt = 'optimizer = AdamW(qwen3tts.model.parameters(), lr=args.lr, weight_decay=0.01)'
+        txt = txt.replace("torch_dtype=torch.bfloat16,", "torch_dtype=torch.float16,")
+        txt = txt.replace("from torch.optim import AdamW", "from bitsandbytes.optim import AdamW8bit as AdamW")
+        old_opt = "optimizer = AdamW(qwen3tts.model.parameters(), lr=args.lr, weight_decay=0.01)"
         new_opt = (
-            'qwen3tts.model.speaker_encoder.requires_grad_(False)\n'
+            "qwen3tts.model.speaker_encoder.requires_grad_(False)\n"
             '    layers = getattr(getattr(qwen3tts.model.talker, "model", None), "layers", None)\n'
-            '    if layers is not None and len(layers) > 12:\n'
-            '        for lyr in layers[:len(layers)//2]:\n'
-            '            lyr.requires_grad_(False)\n'
-            '    trainable = [p for p in qwen3tts.model.parameters() if p.requires_grad]\n'
+            "    if layers is not None and len(layers) > 12:\n"
+            "        for lyr in layers[:len(layers)//2]:\n"
+            "            lyr.requires_grad_(False)\n"
+            "    trainable = [p for p in qwen3tts.model.parameters() if p.requires_grad]\n"
             '    print(f"[T4 low-VRAM] trainable params: {sum(p.numel() for p in trainable):,}", flush=True)\n'
-            '    optimizer = AdamW(trainable, lr=args.lr, weight_decay=0.01)'
+            "    optimizer = AdamW(trainable, lr=args.lr, weight_decay=0.01)"
         )
         txt = txt.replace(old_opt, new_opt)
+    else:
+        txt = re.sub(
+            r"Accelerator\([^)]*\)",
+            'Accelerator(gradient_accumulation_steps=4, mixed_precision="bf16")',
+            txt,
+            count=1,
+        )
+
     patched = ft_dir / "sft_12hz_patched.py"
     patched.write_text(txt, encoding="utf-8")
     return patched
@@ -83,22 +86,23 @@ def main(argv: list[str] | None = None) -> int:
     out_model = args.ckpt_dir / "qwen3_tts_ja_sft"
     out_model.mkdir(parents=True, exist_ok=True)
 
-    subprocess.run(
-        [
-            "python",
-            str(ft_dir / "prepare_data.py"),
-            "--device",
-            "cuda:0",
-            "--tokenizer_model_path",
-            args.tokenizer_model,
-            "--input_jsonl",
-            str(raw_jsonl),
-            "--output_jsonl",
-            str(codes_jsonl),
-        ],
-        cwd=str(ft_dir),
-        check=True,
-    )
+    if not codes_jsonl.exists():
+        subprocess.run(
+            [
+                "python",
+                str(ft_dir / "prepare_data.py"),
+                "--device",
+                "cuda:0",
+                "--tokenizer_model_path",
+                args.tokenizer_model,
+                "--input_jsonl",
+                str(raw_jsonl),
+                "--output_jsonl",
+                str(codes_jsonl),
+            ],
+            cwd=str(ft_dir),
+            check=True,
+        )
 
     sft_entry = _patch_sft_script(ft_dir, low_vram_t4=low_vram_t4)
     subprocess.run(
