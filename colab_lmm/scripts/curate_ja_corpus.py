@@ -122,7 +122,9 @@ def main(argv: list[str] | None = None) -> int:
             "ref_audio": str(ref_wav),
             "sim": sim,
         })
-        if len(accepted) >= int(args.target_clips * 1.35):
+        if len(accepted) % 15 == 0:
+            print(f"[curate_ja] accepted {len(accepted)} (scanned {i+1}/{len(ja_items)}, last cos_sim={sim:.3f})", flush=True)
+        if len(accepted) >= int(args.target_clips * 1.2):
             break
 
     if not accepted:

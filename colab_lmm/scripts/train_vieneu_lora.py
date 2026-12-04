@@ -109,7 +109,14 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(final_dst, ignore_errors=True)
         final_dst.unlink(missing_ok=True)
     shutil.copytree(merged_dir, final_dst)
-    print(f"OK: VieNeu-TTS v3 Turbo LoRA merged & voice packed -> {final_dst}")
+
+    # Lightweight portable backup (~13 MB adapter + voices_v3_turbo.json) for fast local sync
+    light_dst = args.ckpt_dir / "vieneu_light"
+    if light_dst.exists():
+        shutil.rmtree(light_dst, ignore_errors=True)
+    shutil.copytree(runs_dir / "noryokudo_teacher" / "adapter", light_dst / "adapter")
+    shutil.copy2(merged_dir / "voices_v3_turbo.json", light_dst / "voices_v3_turbo.json")
+    print(f"OK: VieNeu-TTS v3 Turbo LoRA merged & voice packed -> {final_dst}", flush=True)
     return 0
 
 
