@@ -17,6 +17,9 @@ def test_default_stack_passes_commercial_audit():
 def test_forbidden_nc_assets_are_rejected():
     for bad in [
         "pnnbao-ump/VieNeu-TTS-1000h",
+        "pnnbao-ump/VieNeu-TTS-140h",
+        "linhtran92/viet_bud500",
+        "nguyendv02/ViMD_Dataset",
         "thivux/phoaudiobook",
         "capleaf/viVoice",
         "vivos",

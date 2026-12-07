@@ -1,0 +1,18 @@
+{
+  "selected_voices": [
+    {
+      "id": "cute_female_2_blend",
+      "role": "Cô giáo trẻ dịu dàng ấm áp (lai 60/40 Đoan Trang)",
+      "file": "cute_female_2_blend.wav",
+      "gender": "female",
+      "source": "Qwen3-TTS-12Hz-1.7B-VoiceDesign (Apache 2.0) 60% + VieNeu Đoan Trang (CC-BY-NC-4.0) 40%"
+    },
+    {
+      "id": "warm_male_1_blend",
+      "role": "Thầy giáo trẻ ấm trầm (lai 60/40 Minh Quân Pro)",
+      "file": "warm_male_1_blend.wav",
+      "gender": "male",
+      "source": "Qwen3-TTS-12Hz-1.7B-VoiceDesign (Apache 2.0) 60% + VieNeu Minh Quân Pro (CC-BY-NC-4.0) 40%"
+    }
+  ]
+}

@@ -140,3 +140,32 @@ def test_synthesize_batch_manifest_matches_colab_tts_cache_keys(tmp_project, tmp
     assert report_path.exists()
     for item in items:
         assert (out_dir / item["filename"]).exists()
+
+
+def test_curated_voice_profiles_resolve_and_forward(tmp_path: Path):
+    from colab_lmm.server.app import resolve_voice_profile
+    from motage.render.tts import resolve_vi_voice_ref
+
+    for profile in ("cute_female_2_blend", "warm_male_1_blend"):
+        srv_ref = resolve_voice_profile(profile)
+        tts_ref = resolve_vi_voice_ref(profile)
+        assert srv_ref is not None and srv_ref.exists()
+        assert tts_ref == srv_ref
+
+    seen_profiles: list[str | None] = []
+
+    def fake_vi(_text: str, _rate: float, out_wav: Path, voice_profile: str | None = None) -> Path:
+        seen_profiles.append(voice_profile)
+        return _tone(out_wav, 0.5)
+
+    svc = ShotSynthesizerService(
+        work_dir=tmp_path / "work",
+        analyzer=_FakeMorph(),
+        synth_ja=lambda _t, _r, out: _tone(out, 0.5),
+        synth_vi=fake_vi,
+        transcriber=lambda _w, _l: "Xin chào.",
+    )
+    wav, meta = svc.synth_track(text="Xin chào.", lang="vi", voice_profile="warm_male_1_blend")
+    assert wav.exists()
+    assert meta["asr_passed"] is True
+    assert seen_profiles == ["warm_male_1_blend"]

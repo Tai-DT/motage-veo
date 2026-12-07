@@ -20,6 +20,18 @@ VOICES = {
     "en": os.environ.get("MOTAGE_VOICE_EN", "en-US-AriaNeural"),
 }
 
+VI_VOICE_PROFILES = ("cute_female_2_blend", "warm_male_1_blend")
+DEFAULT_VI_VOICE_PROFILE = "cute_female_2_blend"
+
+
+def resolve_vi_voice_ref(profile: str | None = None) -> Path | None:
+    """Return local WAV reference path for a curated Vietnamese voice profile if available."""
+    name = (profile or os.environ.get("MOTAGE_VI_VOICE_PROFILE", DEFAULT_VI_VOICE_PROFILE)).strip()
+    if not name:
+        return None
+    candidate = Path(__file__).resolve().parents[3] / "colab_lmm" / "voices" / f"{name}.wav"
+    return candidate if candidate.exists() else None
+
 RUBY = re.compile(r"\[[^\]]*\]")
 
 
@@ -51,6 +63,9 @@ def _colab_cache_key(lang: str, rate: str, text: str, context: ShotContext | Non
         "text": text,
         "context": context.model_dump(mode="json") if context is not None else None,
     }
+    voice_profile = os.environ.get("MOTAGE_VI_VOICE_PROFILE", "").strip()
+    if voice_profile:
+        payload["voice_profile"] = voice_profile
     raw = json.dumps(payload, sort_keys=True, ensure_ascii=False).encode("utf-8")
     return hashlib.sha1(raw).hexdigest()[:16]
 
@@ -92,15 +107,16 @@ def _synth_colab(
     if not base_url:
         raise TTSError("MOTAGE_COLAB_TTS_URL is not configured for colab TTS backend")
 
-    body = json.dumps(
-        {
-            "text": text,
-            "lang": lang,
-            "rate": rate,
-            "context": context.model_dump(mode="json") if context is not None else None,
-        },
-        ensure_ascii=False,
-    ).encode("utf-8")
+    body_dict = {
+        "text": text,
+        "lang": lang,
+        "rate": rate,
+        "context": context.model_dump(mode="json") if context is not None else None,
+    }
+    voice_profile = os.environ.get("MOTAGE_VI_VOICE_PROFILE", "").strip()
+    if voice_profile:
+        body_dict["voice_profile"] = voice_profile
+    body = json.dumps(body_dict, ensure_ascii=False).encode("utf-8")
     timeout = float(os.environ.get("MOTAGE_COLAB_TTS_TIMEOUT", "120"))
     req = urllib.request.Request(
         f"{base_url}/v1/synth_shot",

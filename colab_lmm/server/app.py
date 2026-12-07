@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import gc
 import hashlib
+import inspect
 import json
 import os
 import shutil
@@ -24,8 +25,25 @@ from .guard_ja import FugashiAnalyzer, MorphAnalyzer, guard_ja_segment
 from .stitcher import measure_lufs, stitch_wavs
 
 RewriterFn = Callable[[ShotContext], SpokenScript]
-SynthEngineFn = Callable[[str, float, Path], Path]
+SynthEngineFn = Callable[..., Path]
 TranscriberFn = Callable[[Path, str], str]
+
+DEFAULT_VI_VOICE_PROFILE = "cute_female_2_blend"
+
+
+def resolve_voice_profile(profile: str | None, checkpoint_root: Path | None = None) -> Path | None:
+    """Resolve a curated voice profile name (e.g. cute_female_2_blend) to its WAV reference."""
+    name = (profile or "").strip()
+    if not name:
+        return None
+    candidates: list[Path] = []
+    if checkpoint_root is not None:
+        candidates.append(checkpoint_root / "voices" / f"{name}.wav")
+    candidates.append(Path(__file__).resolve().parents[1] / "voices" / f"{name}.wav")
+    for path in candidates:
+        if path.exists():
+            return path
+    return None
 
 
 class ShotSynthesizerService:
@@ -71,6 +89,7 @@ class ShotSynthesizerService:
         lang: str,
         context: ShotContext | None = None,
         rate: str = "+0%",
+        voice_profile: str | None = None,
     ) -> tuple[Path, dict[str, Any]]:
         if lang not in ("ja", "vi"):
             raise ValueError(f"Unsupported bilingual TTS language: {lang!r}")
@@ -93,9 +112,12 @@ class ShotSynthesizerService:
             except ValueError:
                 rate_mult = 1.0
 
+        key_payload: dict[str, Any] = {"lang": lang, "rate": rate, "ctx": ctx.model_dump(mode="json")}
+        if voice_profile:
+            key_payload["voice_profile"] = voice_profile
         req_key = hashlib.sha1(
             json.dumps(
-                {"lang": lang, "rate": rate, "ctx": ctx.model_dump(mode="json")},
+                key_payload,
                 sort_keys=True,
                 ensure_ascii=False,
             ).encode("utf-8")
@@ -104,6 +126,7 @@ class ShotSynthesizerService:
         req_dir.mkdir(parents=True, exist_ok=True)
 
         engine = self.synth_ja if lang == "ja" else self.synth_vi
+        engine_accepts_profile = "voice_profile" in inspect.signature(engine).parameters
         wavs_with_pauses: list[tuple[Path, int]] = []
         kana_guarded_any = False
         asr_passed_all = True
@@ -132,6 +155,8 @@ class ShotSynthesizerService:
             def _synth_once(txt: str, _lg: str, rt: float, _i: int = idx) -> Path:
                 attempt_counter["n"] += 1
                 out_wav = req_dir / f"seg_{_i:02d}_try_{attempt_counter['n']}.wav"
+                if voice_profile and engine_accepts_profile:
+                    return engine(txt, rt, out_wav, voice_profile=voice_profile)
                 return engine(txt, rt, out_wav)
 
             best_wav, report = synthesize_with_asr_gate(
@@ -183,6 +208,8 @@ class ColabModelRuntime:
         self.vieneu_voice = None
         self.qwen_tts = None
         self.teacher_ref_wav: Path | None = None
+        self.default_vi_voice_profile = os.environ.get("MOTAGE_VI_VOICE_PROFILE", DEFAULT_VI_VOICE_PROFILE).strip() or DEFAULT_VI_VOICE_PROFILE
+        self.vi_voice_prompts: dict[str, Any] = {}
         self.asr_ja = None
         self.asr_vi = None
 
@@ -247,6 +274,13 @@ class ColabModelRuntime:
             attn_implementation=attn_impl,
         )
         self.ja_speaker = meta.get("ja_speaker_name", "noryokudo_teacher")
+        for profile in ("cute_female_2_blend", "warm_male_1_blend", self.default_vi_voice_profile):
+            ref_wav = resolve_voice_profile(profile, self.checkpoint_root)
+            if ref_wav is not None and profile not in self.vi_voice_prompts and hasattr(self.qwen_tts, "create_voice_clone_prompt"):
+                self.vi_voice_prompts[profile] = self.qwen_tts.create_voice_clone_prompt(
+                    ref_audio=str(ref_wav),
+                    x_vector_only_mode=True,
+                )
         _flush_mem()
 
         # 4. Layer 3 ASR Gates
@@ -295,7 +329,25 @@ class ColabModelRuntime:
             except Exception:
                 return fallback_rule_script(ctx)
 
-        def _synth_vi(text: str, _rate: float, out_wav: Path) -> Path:
+        def _synth_vi(text: str, _rate: float, out_wav: Path, voice_profile: str | None = None) -> Path:
+            profile = (voice_profile or self.default_vi_voice_profile).strip()
+            prompt = self.vi_voice_prompts.get(profile)
+            if prompt is None:
+                ref_wav = resolve_voice_profile(profile, self.checkpoint_root)
+                if ref_wav is not None and hasattr(self.qwen_tts, "create_voice_clone_prompt"):
+                    prompt = self.qwen_tts.create_voice_clone_prompt(
+                        ref_audio=str(ref_wav),
+                        x_vector_only_mode=True,
+                    )
+                    self.vi_voice_prompts[profile] = prompt
+            if prompt is not None and self.qwen_tts is not None:
+                wavs, sr = self.qwen_tts.generate_voice_clone(
+                    text=text,
+                    language="auto",
+                    voice_clone_prompt=prompt,
+                )
+                sf.write(str(out_wav), wavs[0], sr)
+                return out_wav
             audio = self.vieneu.infer(text=text, voice=self.vieneu_voice, denoise=True)
             self.vieneu.save(audio, str(out_wav))
             return out_wav
@@ -346,6 +398,7 @@ def create_fastapi_app(service: ShotSynthesizerService):
         lang: str
         rate: str = "+0%"
         context: ShotContext | None = None
+        voice_profile: str | None = None
 
     @app.get("/health")
     def health() -> dict[str, Any]:
@@ -359,6 +412,7 @@ def create_fastapi_app(service: ShotSynthesizerService):
                 lang=req.lang,
                 context=req.context,
                 rate=req.rate,
+                voice_profile=req.voice_profile,
             )
         except Exception as exc:
             raise HTTPException(status_code=500, detail=str(exc)) from exc
@@ -390,6 +444,7 @@ def synthesize_batch_manifest(
             lang=item["lang"],
             context=ctx,
             rate=item.get("rate", "+0%"),
+            voice_profile=item.get("voice_profile"),
         )
         filename = str(item["filename"])
         dst = out_dir / filename
